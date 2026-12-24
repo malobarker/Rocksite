@@ -1,0 +1,16 @@
+<li class="card">
+  <a href="<%= specimenPath(item) %>">
+    <div class="tray">
+      <% if (item.cover_key) { %>
+        <img src="<%= photoUrl(item.cover_key, 'small') %>" alt="" loading="lazy">
+      <% } else { %>
+        <span class="no-photo">No photo yet</span>
+      <% } %>
+    </div>
+    <div class="card-label">
+      <h3><%= item.name %></h3>
+      <% if (item.formula) { %><p class="formula"><%- formulaHtml(item.formula) %></p><% } %>
+      <% if (item.locality) { %><p><%= item.locality %></p><% } %>
+    </div>
+  </a>
+</li>

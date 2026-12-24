@@ -1,0 +1,264 @@
+import fs from 'node:fs/promises';
+import os from 'node:os';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import ejs from 'ejs';
+import express from 'express';
+import helmet from 'helmet';
+import multer from 'multer';
+import { createAuth } from './auth.js';
+import * as format from './format.js';
+import { photoStore } from './photos.js';
+import { CRYSTAL_SYSTEMS, MOHS, parseForm, specimenStore } from './specimens.js';
+
+const ROOT = path.join(path.dirname(fileURLToPath(import.meta.url)), '..');
+const MAX_PHOTOS = 10;
+const MAX_PHOTO_MB = 25;
+
+export function createApp({ config, pool }) {
+  const app = express();
+  const auth = createAuth(config);
+  const specimens = specimenStore(pool);
+  const photos = photoStore(config.photoDir);
+
+  app.set('trust proxy', config.onRailway ? 1 : false);
+  app.set('views', path.join(ROOT, 'views'));
+  app.engine('ejs', ejs.renderFile);
+  app.set('view engine', 'ejs');
+  if (config.onRailway) app.enable('view cache');
+  Object.assign(app.locals, format, {
+    siteName: "R&M's Rocks and Minerals",
+    MOHS, CRYSTAL_SYSTEMS, MAX_PHOTOS, MAX_PHOTO_MB,
+    description: '', image: '', isAdmin: false,
+  });
+
+  app.use(helmet({
+    contentSecurityPolicy: {
+      directives: { upgradeInsecureRequests: config.onRailway ? [] : null },
+    },
+    // Helmet's default (no-referrer) makes browsers send "Origin: null" on form posts.
+    referrerPolicy: { policy: 'same-origin' },
+  }));
+
+  app.get('/healthz', async (req, res) => {
+    await pool.query('SELECT 1');
+    res.send('ok');
+  });
+
+  app.use('/photos', express.static(config.photoDir, { immutable: true, maxAge: '1y', index: false }));
+  for (const font of ['besley', 'libre-franklin']) {
+    app.use(`/fonts/${font}`, express.static(
+      path.join(ROOT, 'node_modules/@fontsource-variable', font, 'files'), { maxAge: '30d', index: false }));
+  }
+  app.use(express.static(path.join(ROOT, 'public'), { maxAge: config.onRailway ? '1h' : 0 }));
+
+  app.use((req, res, next) => {
+    res.locals.isAdmin = auth.isAdmin(req);
+    res.locals.origin = `${req.protocol}://${req.host}`;
+    next();
+  });
+
+  const parseId = (text) => (/^\d{1,9}$/.test(text) ? Number(text) : null);
+
+  // ---- Public pages ----
+
+  app.get('/', async (req, res) => {
+    const [hero, latest, hardness] = await Promise.all([
+      specimens.hero(), specimens.latest(8), specimens.hardnessCounts(),
+    ]);
+    res.render('home', { title: '', hero, latest, hardness });
+  });
+
+  app.get('/specimens', async (req, res) => {
+    const text = (v) => (typeof v === 'string' ? v.trim() : '');
+    const hardness = Number(text(req.query.hardness));
+    const filters = {
+      q: text(req.query.q).slice(0, 200),
+      kind: ['mineral', 'rock'].includes(req.query.kind) ? req.query.kind : '',
+      hardness: Number.isInteger(hardness) && hardness >= 1 && hardness <= 10 ? hardness : null,
+      sort: req.query.sort === 'name' ? 'name' : 'newest',
+    };
+    const result = await specimens.search({ ...filters, page: parseId(text(req.query.page)) || 1 });
+    const pageUrl = (page) => {
+      const params = new URLSearchParams();
+      for (const [k, v] of Object.entries({ ...filters, page })) if (v) params.set(k, v);
+      return `/specimens?${params}`;
+    };
+    res.render('gallery', { title: 'Specimens', filters, result, pageUrl });
+  });
+
+  app.get('/specimens/:slug', async (req, res, next) => {
+    const id = parseId(req.params.slug.split('-').at(-1));
+    const specimen = id && await specimens.get(id);
+    if (!specimen) return next();
+    const canonical = format.specimenPath(specimen);
+    if (req.path !== canonical) return res.redirect(301, canonical);
+    res.render('specimen', {
+      title: specimen.name,
+      specimen,
+      description: specimen.description.replace(/\s+/g, ' ').slice(0, 200),
+      image: specimen.cover_key ? format.photoUrl(specimen.cover_key, 'large') : '',
+    });
+  });
+
+  // ---- Admin ----
+
+  const admin = express.Router();
+  app.use('/admin', admin);
+  admin.use((req, res, next) => {
+    res.set({ 'Cache-Control': 'no-store', 'X-Robots-Tag': 'noindex' });
+    next();
+  });
+  admin.use(auth.sameOriginOnly);
+
+  admin.get('/login', (req, res) => {
+    if (res.locals.isAdmin) return res.redirect('/admin');
+    res.render('admin/login', { title: 'Sign in', error: '' });
+  });
+  admin.post('/login', auth.loginLimiter, express.urlencoded({ extended: false, limit: '5kb' }), (req, res) => {
+    if (!auth.passwordMatches(req.body?.password)) {
+      return res.status(401).render('admin/login', { title: 'Sign in', error: 'That password is not right.' });
+    }
+    auth.signIn(req, res);
+    res.redirect(303, '/admin');
+  });
+
+  admin.use(auth.requireAdmin); // everything below needs a signed-in admin
+
+  admin.post('/logout', (req, res) => {
+    auth.signOut(req, res);
+    res.redirect(303, '/');
+  });
+
+  admin.get('/', async (req, res) => {
+    res.render('admin/list', {
+      title: 'Admin', items: await specimens.all(), deleted: req.query.deleted === '1',
+    });
+  });
+
+  const upload = multer({
+    storage: multer.diskStorage({ destination: os.tmpdir() }),
+    limits: { files: MAX_PHOTOS, fileSize: MAX_PHOTO_MB * 1024 * 1024, fields: 40, fieldSize: 100 * 1024 },
+  }).array('photos', MAX_PHOTOS);
+
+  /** Runs the upload, turning "too big" and similar into a message for the form. */
+  const receiveForm = (req, res, next) => upload(req, res, (err) => {
+    if (err && !(err instanceof multer.MulterError)) return next(err);
+    if (err) {
+      req.uploadError = {
+        LIMIT_FILE_SIZE: `A photo is larger than ${MAX_PHOTO_MB} MB. Choose a smaller one.`,
+        LIMIT_FILE_COUNT: `Upload at most ${MAX_PHOTOS} photos at a time.`,
+        LIMIT_UNEXPECTED_FILE: `Upload at most ${MAX_PHOTOS} photos at a time.`,
+      }[err.code] || 'The upload failed. Try again.';
+    }
+    next();
+  });
+
+  /** Stores the uploaded photos and returns the names of any that could not be read. */
+  async function savePhotos(id, files) {
+    const failed = [];
+    for (const file of files) {
+      let saved;
+      try {
+        saved = await photos.save(file.path);
+      } catch (err) {
+        console.error('Photo could not be processed:', err.message);
+        failed.push(Buffer.from(file.originalname, 'latin1').toString('utf8'));
+        continue;
+      }
+      try {
+        await specimens.addPhoto(id, saved);
+      } catch (err) {
+        await photos.remove(saved.key);
+        throw err;
+      }
+    }
+    return failed;
+  }
+
+  const showForm = (res, { specimen, errors = [], notice = '', status = 200 }) =>
+    res.status(status).render('admin/form', {
+      title: specimen.id ? `Edit ${specimen.name}` : 'Add a specimen', specimen, errors, notice,
+    });
+
+  /** Shared by "add" and "edit": existing is null when adding. */
+  async function submitForm(req, res, existing) {
+    const files = req.files || [];
+    try {
+      const { values, errors } = parseForm(req.body);
+      // A failed upload stops reading the form, so the other fields may be missing too.
+      const problems = req.uploadError ? [req.uploadError] : errors;
+      if (problems.length) {
+        if (files.length) problems.push('Your photos were not saved. Choose them again.');
+        return showForm(res, {
+          specimen: { photos: [], ...existing, ...values }, errors: problems, status: 400,
+        });
+      }
+      const id = existing ? existing.id : await specimens.create(values);
+      if (existing) await specimens.update(id, values);
+
+      const failed = await savePhotos(id, files);
+      if (failed.length) {
+        return showForm(res, {
+          specimen: await specimens.get(id),
+          errors: [`The specimen was saved, but these photos could not be read: ${failed.join(', ')}. `
+            + 'If they are HEIC files from an iPhone, export them as JPEG and add them again.'],
+          status: 422,
+        });
+      }
+      res.redirect(303, `/admin/specimens/${id}?saved=1`);
+    } finally {
+      await Promise.all(files.map((f) => fs.rm(f.path, { force: true })));
+    }
+  }
+
+  admin.get('/specimens/new', (req, res) => {
+    showForm(res, { specimen: { ...parseForm().values, photos: [] } });
+  });
+  admin.post('/specimens', receiveForm, (req, res) => submitForm(req, res, null));
+
+  admin.param('id', async (req, res, next, value) => {
+    const id = parseId(value);
+    req.specimen = id && await specimens.get(id);
+    next(req.specimen ? undefined : 'route');
+  });
+  admin.get('/specimens/:id', (req, res) => {
+    showForm(res, { specimen: req.specimen, notice: req.query.saved === '1' ? 'Saved.' : '' });
+  });
+  admin.post('/specimens/:id', receiveForm, (req, res) => submitForm(req, res, req.specimen));
+
+  admin.post('/specimens/:id/delete', async (req, res) => {
+    await specimens.remove(req.specimen.id);
+    await Promise.all(req.specimen.photos.map((p) => photos.remove(p.key)));
+    res.redirect(303, '/admin?deleted=1');
+  });
+  admin.post('/specimens/:id/photos/:photoId/cover', async (req, res) => {
+    const photo = req.specimen.photos.find((p) => p.id === parseId(req.params.photoId));
+    if (photo) await specimens.setCover(req.specimen.id, photo.id);
+    res.redirect(303, `/admin/specimens/${req.specimen.id}#photos`);
+  });
+  admin.post('/specimens/:id/photos/:photoId/delete', async (req, res) => {
+    const photoId = parseId(req.params.photoId);
+    const removed = photoId && await specimens.removePhoto(req.specimen.id, photoId);
+    if (removed) await photos.remove(removed.key);
+    res.redirect(303, `/admin/specimens/${req.specimen.id}#photos`);
+  });
+
+  // ---- Errors ----
+
+  app.use((req, res) => {
+    res.status(404).render('message', {
+      title: 'Page not found', text: 'There is no page at this address. The specimen may have been removed.',
+    });
+  });
+  app.use((err, req, res, next) => {
+    const status = res.statusCode >= 400 ? res.statusCode : err.status >= 400 && err.status < 500 ? err.status : 500;
+    if (status >= 500) console.error(err);
+    if (res.headersSent) return next(err);
+    res.status(status).render('message', status === 500
+      ? { title: 'Something went wrong', text: 'The page could not be loaded. Try again in a moment.' }
+      : { title: 'Request not accepted', text: 'Go back, reload the page and try again.' });
+  });
+
+  return { app, prepare: photos.prepare };
+}

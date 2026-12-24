@@ -1,0 +1,26 @@
+{
+  "name": "rm-rocks-and-minerals",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Website for R&M's Rocks and Minerals",
+  "engines": {
+    "node": ">=22"
+  },
+  "scripts": {
+    "start": "node src/server.js",
+    "dev": "node --env-file=.env --watch src/server.js",
+    "test": "node --test --test-timeout=60000 test/*.test.js"
+  },
+  "dependencies": {
+    "@fontsource-variable/besley": "^5.3.1",
+    "@fontsource-variable/libre-franklin": "^5.3.1",
+    "ejs": "^7.0.2",
+    "express": "^5.3.0",
+    "express-rate-limit": "^8.7.6",
+    "helmet": "^9.0.0",
+    "multer": "^2.5.0",
+    "pg": "^8.23.1",
+    "sharp": "^0.35.6"
+  }
+}

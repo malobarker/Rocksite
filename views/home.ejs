@@ -1,0 +1,52 @@
+<%- include('partials/head') %>
+<section class="hero <%= hero ? '' : 'hero-plain' %>">
+  <div class="hero-text">
+    <h1>R&amp;M's Rocks and Minerals</h1>
+    <p>Look through the collection by name, color, formula or where a piece was found.</p>
+    <form class="search" action="/specimens" role="search">
+      <label class="visually-hidden" for="q">Search specimens</label>
+      <input id="q" type="search" name="q" placeholder="Search specimens">
+      <button>Search</button>
+    </form>
+  </div>
+  <% if (hero) { %>
+    <a class="hero-specimen" href="<%= specimenPath(hero) %>">
+      <img src="<%= photoUrl(hero.cover_key, 'large') %>" alt="<%= hero.name %>">
+      <span class="tag">
+        <strong><%= hero.name %></strong>
+        <% if (hero.formula) { %><span class="formula"><%- formulaHtml(hero.formula) %></span><% } %>
+        <% if (hero.locality) { %><span><%= hero.locality %></span><% } %>
+      </span>
+    </a>
+  <% } %>
+</section>
+
+<section class="section">
+  <h2>Browse by hardness</h2>
+  <p class="section-intro">The Mohs scale runs from talc, which a fingernail can scratch, to diamond.</p>
+  <ol class="mohs">
+    <% hardness.forEach(({ n, count }) => { %>
+      <li>
+        <a href="/specimens?hardness=<%= n %>" class="mohs-<%= n %>">
+          <span class="mohs-number"><%= n %></span>
+          <span class="mohs-name"><%= MOHS[n - 1] %></span>
+          <span class="mohs-count"><%= count %> <%= count === 1 ? 'specimen' : 'specimens' %></span>
+        </a>
+      </li>
+    <% }) %>
+  </ol>
+</section>
+
+<section class="section">
+  <div class="section-head">
+    <h2>Latest additions</h2>
+    <% if (latest.length) { %><a href="/specimens">See all specimens</a><% } %>
+  </div>
+  <% if (latest.length) { %>
+    <ul class="grid"><% latest.forEach((item) => { %><%- include('partials/card', { item }) %><% }) %></ul>
+  <% } else { %>
+    <p class="empty">No specimens have been added yet.
+      <% if (isAdmin) { %><a href="/admin/specimens/new">Add the first one</a><% } %></p>
+  <% } %>
+</section>
+<%- include('partials/foot') %>

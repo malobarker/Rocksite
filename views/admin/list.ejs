@@ -1,0 +1,23 @@
+<%- include('../partials/head') %>
+<div class="section-head">
+  <h1>Your specimens</h1>
+  <a class="button" href="/admin/specimens/new">Add a specimen</a>
+</div>
+<% if (deleted) { %><p class="notice" role="status">Specimen deleted.</p><% } %>
+<% if (items.length) { %>
+  <ul class="admin-list">
+    <% items.forEach((item) => { %>
+      <li>
+        <% if (item.cover_key) { %><img src="<%= photoUrl(item.cover_key, 'small') %>" alt="" loading="lazy"><% } else { %><span class="thumb-empty"></span><% } %>
+        <div>
+          <a class="admin-name" href="/admin/specimens/<%= item.id %>"><%= item.name %></a>
+          <p><%= [item.catalog_no, item.locality, item.featured ? 'Featured' : '', item.cover_key ? '' : 'No photo'].filter(Boolean).join(', ') %></p>
+        </div>
+        <a href="<%= specimenPath(item) %>" aria-label="View <%= item.name %> on the site">View</a>
+      </li>
+    <% }) %>
+  </ul>
+<% } else { %>
+  <p class="empty">Nothing here yet. Add your first specimen and it will show on the site right away.</p>
+<% } %>
+<%- include('../partials/foot') %>

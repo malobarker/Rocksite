@@ -1,0 +1,98 @@
+<%- include('../partials/head') %>
+<% const text = (name, label, opts = {}) => { %>
+  <div class="field <%= opts.wide ? 'field-wide' : '' %>">
+    <label for="<%= name %>"><%= label %></label>
+    <input id="<%= name %>" name="<%= name %>" value="<%= specimen[name] ?? '' %>" maxlength="<%= opts.max || 100 %>"
+      <%= opts.required ? 'required' : '' %> <% if (opts.hint) { %>aria-describedby="<%= name %>-hint"<% } %>>
+    <% if (opts.hint) { %><small id="<%= name %>-hint"><%= opts.hint %></small><% } %>
+  </div>
+<% }; %>
+<p class="crumb"><a href="/admin">Your specimens</a></p>
+<div class="section-head">
+  <h1><%= title %></h1>
+  <% if (specimen.id) { %><a href="<%= specimenPath(specimen) %>">View on the site</a><% } %>
+</div>
+<% if (notice) { %><p class="notice" role="status"><%= notice %></p><% } %>
+<% if (errors.length) { %>
+  <div class="alert" role="alert"><% errors.forEach((e) => { %><p><%= e %></p><% }) %></div>
+<% } %>
+
+<form class="panel" method="post" enctype="multipart/form-data" action="/admin/specimens<%= specimen.id ? `/${specimen.id}` : '' %>">
+  <div class="fields">
+    <% text('name', 'Name', { required: true, wide: true, max: 200 }) %>
+    <div class="field">
+      <label for="kind">Type</label>
+      <select id="kind" name="kind">
+        <option value="mineral">Mineral</option>
+        <option value="rock" <%= specimen.kind === 'rock' ? 'selected' : '' %>>Rock</option>
+      </select>
+    </div>
+    <% text('catalog_no', 'Catalog number', { max: 50 }) %>
+    <% text('locality', 'Locality', { wide: true, max: 300, hint: 'Where it was found, for example mine, county, state, country.' }) %>
+    <% text('formula', 'Chemical formula', { max: 200, hint: 'Type SiO2. Numbers are lowered for you.' }) %>
+    <% text('classification', 'Classification', { max: 200, hint: 'For example silicate, or igneous.' }) %>
+    <% text('color', 'Color', { max: 200 }) %>
+    <div class="field">
+      <label for="crystal_system">Crystal system</label>
+      <select id="crystal_system" name="crystal_system">
+        <option value="">Not given</option>
+        <% CRYSTAL_SYSTEMS.forEach((s) => { %><option <%= specimen.crystal_system === s ? 'selected' : '' %>><%= s %></option><% }) %>
+      </select>
+    </div>
+    <fieldset class="field">
+      <legend>Hardness (Mohs, 1 to 10)</legend>
+      <div class="range">
+        <input type="number" name="hardness_min" min="1" max="10" step="any" value="<%= specimen.hardness_min ?? '' %>" aria-label="Lowest hardness">
+        <span>to</span>
+        <input type="number" name="hardness_max" min="1" max="10" step="any" value="<%= specimen.hardness_max ?? '' %>" aria-label="Highest hardness">
+      </div>
+      <small>For a single value, fill in either box.</small>
+    </fieldset>
+    <% text('dimensions', 'Size', { hint: 'For example 6 × 4 × 3 cm.' }) %>
+    <% text('weight', 'Weight') %>
+    <div class="field field-wide">
+      <label for="description">Description</label>
+      <textarea id="description" name="description" rows="7" maxlength="10000"><%= specimen.description %></textarea>
+    </div>
+    <label class="check field-wide">
+      <input type="checkbox" name="featured" <%= specimen.featured ? 'checked' : '' %>>
+      Feature on the home page (the newest featured specimen with a photo is shown)
+    </label>
+    <div class="field field-wide">
+      <label for="photos-input">Add photos</label>
+      <input id="photos-input" type="file" name="photos" multiple accept="image/jpeg,image/png,image/webp,image/avif,image/tiff" aria-describedby="photos-hint">
+      <small id="photos-hint">Up to <%= MAX_PHOTOS %> at a time, <%= MAX_PHOTO_MB %> MB each. Location data stored in the photo is removed.</small>
+    </div>
+  </div>
+  <button><%= specimen.id ? 'Save changes' : 'Add specimen' %></button>
+</form>
+
+<% if (specimen.id) { %>
+  <section class="section" id="photos">
+    <h2>Photos</h2>
+    <% if (specimen.photos.length) { %>
+      <ul class="photo-list">
+        <% specimen.photos.forEach((photo, i) => { const base = `/admin/specimens/${specimen.id}/photos/${photo.id}`; %>
+          <li>
+            <img src="<%= photoUrl(photo.key, 'small') %>" alt="Photo <%= i + 1 %>">
+            <div class="photo-actions">
+              <% if (i === 0) { %><span>Cover photo</span><% } else { %>
+                <form method="post" action="<%= base %>/cover"><button class="link">Make cover</button></form>
+              <% } %>
+              <details>
+                <summary>Delete</summary>
+                <form method="post" action="<%= base %>/delete"><button class="danger">Delete photo</button></form>
+              </details>
+            </div>
+          </li>
+        <% }) %>
+      </ul>
+    <% } else { %><p>No photos yet. Add some with the form above.</p><% } %>
+  </section>
+  <details class="section delete-specimen">
+    <summary>Delete this specimen</summary>
+    <p>This removes <%= specimen.name %> and its photos for good.</p>
+    <form method="post" action="/admin/specimens/<%= specimen.id %>/delete"><button class="danger">Delete specimen</button></form>
+  </details>
+<% } %>
+<%- include('../partials/foot') %>
