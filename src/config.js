@@ -26,6 +26,7 @@ export function loadConfig(env = process.env) {
     onRailway,
     port: Number(env.PORT) || 3000,
     databaseUrl: env.DATABASE_URL,
+    contactEmail: /^[^\s@]+@[^\s@]+$/.test(env.CONTACT_EMAIL?.trim() || '') ? env.CONTACT_EMAIL.trim() : '',
     adminPassword: env.ADMIN_PASSWORD,
     sessionSecret: env.SESSION_SECRET,
     photoDir: path.resolve(env.RAILWAY_VOLUME_MOUNT_PATH || 'data', 'photos'),

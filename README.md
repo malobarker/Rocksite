@@ -13,6 +13,12 @@ Add these three to the **web service** (not the Postgres service) in Railway:
 | `ADMIN_PASSWORD` | The password you will sign in with. At least 12 characters. |
 | `SESSION_SECRET` | A long random string, at least 32 characters. Make one with `openssl rand -hex 32`. |
 
+One more is optional:
+
+| Variable | Value |
+| --- | --- |
+| `CONTACT_EMAIL` | The address visitors should write to. Shown publicly in the footer. While it is not set, the contact section and menu link are hidden. |
+
 Railway sets these itself, so do not add them: `PORT`, `RAILWAY_ENVIRONMENT_NAME`, and
 `RAILWAY_VOLUME_MOUNT_PATH` (appears once a volume is attached).
 
@@ -37,6 +43,8 @@ If a deploy fails, its logs say which variable or volume is missing.
 ## Good to know
 
 - Photos are saved as WebP, up to 2000 px on the long side, with location data removed. Keep your originals.
+- The home page search looks at name and place. The color buttons use the Color field in the admin form.
+- One specimen is featured at a time. If none is ticked, the most recently saved one is shown.
 - iPhone HEIC files cannot be read. Export them as JPEG first.
 - Turn on backups for both the volume and the database: photos live in one, specimen details in the other.
 - Changing `ADMIN_PASSWORD` or `SESSION_SECRET` signs everyone out. A sign-in lasts 7 days.

@@ -2,14 +2,14 @@
 <% const facts = [
   ['Type', specimen.kind === 'rock' ? 'Rock' : 'Mineral'],
   ['Classification', specimen.classification],
-  ['Color', specimen.color],
+  ['Color', specimen.color || specimen.color_group],
   ['Hardness', hardnessText(specimen) && `${hardnessText(specimen)} (Mohs)`],
   ['Crystal system', specimen.crystal_system],
   ['Size', specimen.dimensions],
   ['Weight', specimen.weight],
   ['Catalog number', specimen.catalog_no],
 ].filter(([, value]) => value); %>
-<p class="crumb"><a href="/specimens">All specimens</a></p>
+<p class="crumb"><a href="/#gallery">Back to the collection</a></p>
 <article class="specimen">
   <div class="viewer">
     <% if (specimen.photos.length) { const first = specimen.photos[0]; %>
@@ -27,14 +27,14 @@
         <script src="/viewer.js" defer></script>
       <% } %>
     <% } else { %>
-      <div class="viewer-main"><span class="no-photo">No photo yet</span></div>
+      <div class="viewer-main"><span>No photo yet</span></div>
     <% } %>
   </div>
   <div class="sheet">
     <h1><%= specimen.name %></h1>
     <% if (specimen.formula) { %><p class="formula"><%- formulaHtml(specimen.formula) %></p><% } %>
     <% if (specimen.locality) { %><p class="locality"><%= specimen.locality %></p><% } %>
-    <dl>
+    <dl class="facts">
       <% facts.forEach(([label, value]) => { %><div><dt><%= label %></dt><dd><%= value %></dd></div><% }) %>
     </dl>
     <% if (specimen.description) { %><div class="description"><%= specimen.description %></div><% } %>

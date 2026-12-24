@@ -30,6 +30,16 @@ const SCHEMA = `
     created_at   timestamptz NOT NULL DEFAULT now()
   );
   CREATE INDEX IF NOT EXISTS photos_specimen_idx ON photos (specimen_id);
+
+  -- The color button a specimen appears under. NULL means nobody has chosen yet, so take
+  -- the first color named in the free-text description. The admin form always saves a value.
+  ALTER TABLE specimens ADD COLUMN IF NOT EXISTS color_group text;
+  UPDATE specimens
+    SET color_group = initcap(replace(m[1], 'colorless', 'clear'))
+    FROM (SELECT id AS match_id,
+                 regexp_match(lower(color), '(purple|green|blue|pink|gold|clear|colorless)') AS m
+          FROM specimens WHERE color_group IS NULL) found
+    WHERE id = match_id AND m IS NOT NULL;
 `;
 
 export function createPool(databaseUrl) {

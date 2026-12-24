@@ -3,6 +3,11 @@ export const PAGE_SIZE = 24;
 export const MOHS = ['Talc', 'Gypsum', 'Calcite', 'Fluorite', 'Apatite',
   'Orthoclase', 'Quartz', 'Topaz', 'Corundum', 'Diamond'];
 
+/** The color buttons on the home page, with the swatch each one shows. */
+export const COLORS = {
+  Purple: '#9767d3', Green: '#1f8f62', Blue: '#2653cf', Pink: '#e65a5c', Gold: '#c9a53a', Clear: '#bdd3de',
+};
+
 export const CRYSTAL_SYSTEMS = ['Isometric (cubic)', 'Tetragonal', 'Orthorhombic', 'Hexagonal',
   'Trigonal', 'Monoclinic', 'Triclinic', 'Amorphous'];
 
@@ -11,8 +16,9 @@ const TEXT_FIELDS = {
   name: 200, catalog_no: 50, classification: 200, formula: 200, color: 200, crystal_system: 100,
   locality: 300, dimensions: 100, weight: 100, description: 10000,
 };
-const SEARCHED = ['name', 'catalog_no', 'classification', 'formula', 'color', 'crystal_system',
-  'locality', 'description', 'kind'];
+const ALL_FIELDS = ['name', 'catalog_no', 'classification', 'formula', 'color', 'crystal_system',
+  'locality', 'description', 'kind', 'color_group'];
+export const NAME_AND_PLACE = ['name', 'locality'];
 
 const WITH_COVER = `
   SELECT s.*, c.key AS cover_key
@@ -41,6 +47,8 @@ export function parseForm(body = {}) {
     errors.push('Choose mineral or rock.');
   }
 
+  values.color_group = Object.hasOwn(COLORS, body.color_group) ? body.color_group : '';
+
   for (const field of ['hardness_min', 'hardness_max']) {
     const raw = text(body[field]);
     values[field] = raw === '' ? null : Number(raw);
@@ -59,13 +67,16 @@ export function parseForm(body = {}) {
   return { values, errors: [...new Set(errors)] };
 }
 
-const COLUMNS = [...Object.keys(TEXT_FIELDS), 'kind', 'hardness_min', 'hardness_max', 'featured'];
+const COLUMNS = [...Object.keys(TEXT_FIELDS), 'kind', 'color_group', 'hardness_min', 'hardness_max', 'featured'];
 
 export function specimenStore(pool) {
+  // Only one specimen is featured at a time, so ticking the box always changes the home page.
+  const unfeatureOthers = (id) => pool.query(
+    'UPDATE specimens SET featured = false WHERE featured AND id <> $1', [id]);
   const rows = async (sql, params) => (await pool.query(sql, params)).rows;
 
   return {
-    async search({ q = '', kind = '', hardness = null, sort = 'newest', page = 1 }) {
+    async search({ q = '', fields = ALL_FIELDS, kind = '', color = '', hardness = null, sort = 'newest', page = 1 }) {
       const where = [];
       const params = [];
       const bind = (v) => `$${params.push(v)}`;
@@ -73,9 +84,10 @@ export function specimenStore(pool) {
       // Every word must appear somewhere in the record.
       for (const word of q.split(/\s+/).filter(Boolean).slice(0, 10)) {
         const p = bind(`%${word.replace(/[\\%_]/g, '\\$&')}%`);
-        where.push(`concat_ws(' ', ${SEARCHED.map((c) => `s.${c}`).join(', ')}) ILIKE ${p}`);
+        where.push(`concat_ws(' ', ${fields.map((c) => `s.${c}`).join(', ')}) ILIKE ${p}`);
       }
       if (kind) where.push(`s.kind = ${bind(kind)}`);
+      if (color) where.push(`s.color_group = ${bind(color)}`);
       if (hardness) {
         const p = bind(hardness);
         where.push(`s.hardness_min < ${p}::int + 1 AND s.hardness_max >= ${p}::int`);
@@ -94,18 +106,11 @@ export function specimenStore(pool) {
     },
 
     all: () => rows(`${WITH_COVER} ORDER BY lower(s.name), s.id`),
-    latest: (limit) => rows(`${WITH_COVER} ORDER BY s.created_at DESC, s.id DESC LIMIT $1`, [limit]),
 
-    /** The newest featured specimen with a photo, or failing that the newest one with a photo. */
-    async hero() {
-      return (await rows(`${WITH_COVER} WHERE c.key IS NOT NULL
-        ORDER BY s.featured DESC, s.created_at DESC, s.id DESC LIMIT 1`))[0];
-    },
-
-    async hardnessCounts() {
-      return rows(`SELECT n, count(s.id)::int AS count FROM generate_series(1, 10) n
-        LEFT JOIN specimens s ON s.hardness_min < n + 1 AND s.hardness_max >= n
-        GROUP BY n ORDER BY n`);
+    /** The featured specimen. If none is ticked, the newest one, preferably with a photo. */
+    async featured() {
+      return (await rows(`${WITH_COVER}
+        ORDER BY s.featured DESC, (c.key IS NOT NULL) DESC, s.updated_at DESC, s.id DESC LIMIT 1`))[0];
     },
 
     async get(id) {
@@ -121,6 +126,7 @@ export function specimenStore(pool) {
         `INSERT INTO specimens (${COLUMNS.join(', ')})
          VALUES (${COLUMNS.map((_, i) => `$${i + 1}`).join(', ')}) RETURNING id`,
         COLUMNS.map((c) => values[c]));
+      if (values.featured) await unfeatureOthers(row.id);
       return row.id;
     },
 
@@ -129,6 +135,7 @@ export function specimenStore(pool) {
         `UPDATE specimens SET ${COLUMNS.map((c, i) => `${c} = $${i + 2}`).join(', ')}, updated_at = now()
          WHERE id = $1`,
         [id, ...COLUMNS.map((c) => values[c])]);
+      if (values.featured) await unfeatureOthers(id);
     },
 
     remove: (id) => rows('DELETE FROM specimens WHERE id = $1', [id]),

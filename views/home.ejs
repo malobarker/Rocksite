@@ -1,52 +1,66 @@
-<%- include('partials/head') %>
-<section class="hero <%= hero ? '' : 'hero-plain' %>">
-  <div class="hero-text">
-    <h1>R&amp;M's Rocks and Minerals</h1>
-    <p>Look through the collection by name, color, formula or where a piece was found.</p>
-    <form class="search" action="/specimens" role="search">
-      <label class="visually-hidden" for="q">Search specimens</label>
-      <input id="q" type="search" name="q" placeholder="Search specimens">
-      <button>Search</button>
-    </form>
+<%- include('partials/head', { fullWidth: true }) %>
+<section class="banner">
+  <div class="wrap">
+    <div class="banner-text">
+      <h1>See the earth in close detail</h1>
+      <p>Crystals, ores and gemstones. Each one is photographed, measured and labeled with the place it came from.</p>
+      <a class="button pink" href="#gallery">Browse the collection</a>
+    </div>
+    <img class="banner-art" src="/crystals.svg" width="620" height="620" alt="Drawing of a pink and green tourmaline crystal cluster">
   </div>
-  <% if (hero) { %>
-    <a class="hero-specimen" href="<%= specimenPath(hero) %>">
-      <img src="<%= photoUrl(hero.cover_key, 'large') %>" alt="<%= hero.name %>">
-      <span class="tag">
-        <strong><%= hero.name %></strong>
-        <% if (hero.formula) { %><span class="formula"><%- formulaHtml(hero.formula) %></span><% } %>
-        <% if (hero.locality) { %><span><%= hero.locality %></span><% } %>
-      </span>
-    </a>
-  <% } %>
 </section>
 
-<section class="section">
-  <h2>Browse by hardness</h2>
-  <p class="section-intro">The Mohs scale runs from talc, which a fingernail can scratch, to diamond.</p>
-  <ol class="mohs">
-    <% hardness.forEach(({ n, count }) => { %>
-      <li>
-        <a href="/specimens?hardness=<%= n %>" class="mohs-<%= n %>">
-          <span class="mohs-number"><%= n %></span>
-          <span class="mohs-name"><%= MOHS[n - 1] %></span>
-          <span class="mohs-count"><%= count %> <%= count === 1 ? 'specimen' : 'specimens' %></span>
-        </a>
-      </li>
-    <% }) %>
-  </ol>
+<section class="wrap gallery" id="gallery">
+  <form id="filter" action="/#gallery" role="search">
+    <%# Pressing Enter uses a form's first button, so this one keeps the chosen color. %>
+    <button class="visually-hidden" name="color" value="<%= filters.color %>" tabindex="-1">Search</button>
+    <div class="gallery-head">
+      <div>
+        <h2>The collection</h2>
+        <p><span id="count" role="status"><%= result.total %> <%= result.total === 1 ? 'specimen' : 'specimens' %></span>
+          <a href="/specimens">More filters</a></p>
+      </div>
+      <div class="search-field">
+        <label for="q">Search by name or place</label>
+        <input id="q" type="search" name="q" value="<%= filters.q %>" placeholder="Try Oregon or fluorite" autocomplete="off">
+      </div>
+    </div>
+    <div class="colors" role="group" aria-label="Filter by color">
+      <% [['All', ''], ...Object.keys(COLORS).map((c) => [c, c])].forEach(([label, value]) => { %>
+        <button name="color" value="<%= value %>" aria-pressed="<%= filters.color === value %>">
+          <span class="swatch" style="background: <%= COLORS[value] || 'var(--all-swatch)' %>"></span><%= label %>
+        </button>
+      <% }) %>
+    </div>
+  </form>
+  <div id="results">
+    <%- include('partials/results', { filtered: filters.q || filters.color, noMatch: 'No specimens match. Clear the search or pick All.' }) %>
+  </div>
 </section>
 
-<section class="section">
-  <div class="section-head">
-    <h2>Latest additions</h2>
-    <% if (latest.length) { %><a href="/specimens">See all specimens</a><% } %>
-  </div>
-  <% if (latest.length) { %>
-    <ul class="grid"><% latest.forEach((item) => { %><%- include('partials/card', { item }) %><% }) %></ul>
-  <% } else { %>
-    <p class="empty">No specimens have been added yet.
-      <% if (isAdmin) { %><a href="/admin/specimens/new">Add the first one</a><% } %></p>
-  <% } %>
-</section>
+<% if (featured) {
+  const facts = [
+    [featured.kind === 'rock' ? 'Rock' : 'Mineral', featured.classification],
+    ['Hardness', hardnessText(featured)],
+    ['Size', featured.dimensions],
+    ['Found in', featured.locality],
+  ].filter(([, value]) => value); %>
+  <section class="featured" id="featured">
+    <div class="wrap">
+      <a class="photo" href="<%= specimenPath(featured) %>" tabindex="-1">
+        <% if (featured.cover_key) { %>
+          <img src="<%= photoUrl(featured.cover_key, 'large') %>" alt="<%= featured.name %>" loading="lazy">
+        <% } else { %><span>No photo yet</span><% } %>
+      </a>
+      <div class="featured-text">
+        <h2><a href="<%= specimenPath(featured) %>"><%= featured.name %></a></h2>
+        <% if (featured.description) { %><p><%= excerpt(featured.description, 320) %></p><% } %>
+        <% if (facts.length) { %>
+          <dl class="facts"><% facts.forEach(([label, value]) => { %><div><dt><%= label %></dt><dd><%= value %></dd></div><% }) %></dl>
+        <% } %>
+      </div>
+    </div>
+  </section>
+<% } %>
+<script src="/gallery.js" defer></script>
 <%- include('partials/foot') %>

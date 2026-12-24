@@ -7,20 +7,25 @@
   <% if (description) { %><meta name="description" content="<%= description %>"><% } %>
   <meta property="og:title" content="<%= title || siteName %>">
   <% if (image) { %><meta property="og:image" content="<%= origin + image %>"><% } %>
+  <meta name="theme-color" content="#0d4f42">
   <link rel="icon" href="/icon.svg" type="image/svg+xml">
-  <link rel="preload" href="/fonts/besley/besley-latin-wght-normal.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="preload" href="/fonts/schibsted-grotesk-latin-wght-normal.woff2" as="font" type="font/woff2" crossorigin>
   <link rel="stylesheet" href="/styles.css">
 </head>
 <body>
   <a class="skip" href="#main">Skip to content</a>
   <header class="site-header">
-    <a class="site-name" href="/"><%= siteName %></a>
-    <nav aria-label="Main">
-      <a href="/specimens">Specimens</a>
-      <% if (isAdmin) { %>
-        <a href="/admin">Admin</a>
-        <form method="post" action="/admin/logout"><button class="link">Sign out</button></form>
-      <% } %>
-    </nav>
+    <div class="wrap">
+      <a class="site-name" href="/"><%= siteName %></a>
+      <nav aria-label="Main">
+        <a href="/#gallery">Collection</a>
+        <a href="/#featured">Featured</a>
+        <% if (contactEmail) { %><a href="#contact">Contact</a><% } %>
+        <% if (isAdmin) { %>
+          <a href="/admin">Admin</a>
+          <form method="post" action="/admin/logout"><button class="link">Sign out</button></form>
+        <% } %>
+      </nav>
+    </div>
   </header>
-  <main id="main">
+  <main id="main"<% if (!locals.fullWidth) { %> class="wrap page"<% } %>>

@@ -11,7 +11,7 @@ import { createPool, prepareDatabase } from '../src/db.js';
 import { formulaHtml, specimenPath } from '../src/format.js';
 
 const PASSWORD = 'correct horse battery';
-const env = { DATABASE_URL: process.env.TEST_DATABASE_URL, ADMIN_PASSWORD: PASSWORD, SESSION_SECRET: 'x'.repeat(40) };
+const env = { DATABASE_URL: process.env.TEST_DATABASE_URL, ADMIN_PASSWORD: PASSWORD, SESSION_SECRET: 'x'.repeat(40), CONTACT_EMAIL: 'hello@example.com' };
 let pool, server, base, dir, cookie;
 
 const send = (url, { headers = {}, ...options } = {}) =>
@@ -134,6 +134,44 @@ test('add, find, edit and delete a specimen with photos', async () => {
   assert.equal((await send(`/admin/specimens/${id}/delete`, { method: 'POST' })).status, 303);
   assert.deepEqual(await fs.readdir(dir), []);
   assert.equal((await send(`/specimens/amethyst-${id}`)).status, 404);
+});
+
+test('home page: search by name and place, color buttons, one featured specimen', async () => {
+  const add = async (fields) => {
+    const res = await send('/admin/specimens', { method: 'POST', body: form({ kind: 'mineral', ...fields }) });
+    return res.headers.get('location').match(/\d+/)[0];
+  };
+  const names = async (query) => {
+    const html = await (await send(`/?${query}`)).text();
+    return [...html.matchAll(/<h3>(.*?)<\/h3>/g)].map((m) => m[1]).sort();
+  };
+  const featured = async () => (await (await send('/')).text()).match(/<section class="featured"[\s\S]*?<h2><a[^>]*>(.*?)</)[1];
+
+  await add({ name: 'Fluorite', locality: 'Illinois', color_group: 'Purple', featured: 'on', description: 'mentions Oregon' });
+  const sunstone = await add({ name: 'Sunstone', locality: 'Plush, Oregon', color_group: 'Gold' });
+  await add({ name: 'Basalt', color_group: 'Beige' });
+
+  assert.deepEqual(await names(''), ['Basalt', 'Fluorite', 'Sunstone']);
+  assert.deepEqual(await names('q=oregon'), ['Sunstone'], 'place, but not description');
+  assert.deepEqual(await names('q=FLUOR'), ['Fluorite']);
+  assert.deepEqual(await names('color=Purple'), ['Fluorite']);
+  assert.deepEqual(await names('color=Purple&q=oregon'), []);
+  assert.deepEqual(await names('color=constructor'), ['Basalt', 'Fluorite', 'Sunstone']);
+
+  assert.equal(await featured(), 'Fluorite');
+  await send(`/admin/specimens/${sunstone}`, { method: 'POST', body: form({ name: 'Sunstone', kind: 'mineral', color_group: 'Gold', featured: 'on' }) });
+  assert.equal(await featured(), 'Sunstone');
+  assert.equal((await pool.query('SELECT count(*)::int AS n FROM specimens WHERE featured')).rows[0].n, 1);
+  assert.match(await (await send('/')).text(), /mailto:hello@example\.com/);
+
+  // Specimens saved before the color buttons existed get a color from their description, once.
+  await pool.query(`UPDATE specimens SET color_group = NULL, color = 'Deep blue to green' WHERE name = 'Basalt'`);
+  await prepareDatabase(pool, 1);
+  assert.deepEqual(await names('color=Blue'), ['Basalt']);
+  await pool.query(`UPDATE specimens SET color_group = '' WHERE name = 'Basalt'`);
+  await prepareDatabase(pool, 1);
+  assert.deepEqual(await names('color=Blue'), []);
+  await pool.query('DELETE FROM specimens');
 });
 
 test('odd addresses are 404s, not crashes', async () => {

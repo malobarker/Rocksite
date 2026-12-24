@@ -9,7 +9,7 @@ import multer from 'multer';
 import { createAuth } from './auth.js';
 import * as format from './format.js';
 import { photoStore } from './photos.js';
-import { CRYSTAL_SYSTEMS, MOHS, parseForm, specimenStore } from './specimens.js';
+import { COLORS, CRYSTAL_SYSTEMS, MOHS, NAME_AND_PLACE, parseForm, specimenStore } from './specimens.js';
 
 const ROOT = path.join(path.dirname(fileURLToPath(import.meta.url)), '..');
 const MAX_PHOTOS = 10;
@@ -28,7 +28,8 @@ export function createApp({ config, pool }) {
   if (config.onRailway) app.enable('view cache');
   Object.assign(app.locals, format, {
     siteName: "R&M's Rocks and Minerals",
-    MOHS, CRYSTAL_SYSTEMS, MAX_PHOTOS, MAX_PHOTO_MB,
+    contactEmail: config.contactEmail,
+    COLORS, MOHS, CRYSTAL_SYSTEMS, MAX_PHOTOS, MAX_PHOTO_MB,
     description: '', image: '', isAdmin: false,
   });
 
@@ -46,10 +47,8 @@ export function createApp({ config, pool }) {
   });
 
   app.use('/photos', express.static(config.photoDir, { immutable: true, maxAge: '1y', index: false }));
-  for (const font of ['besley', 'libre-franklin']) {
-    app.use(`/fonts/${font}`, express.static(
-      path.join(ROOT, 'node_modules/@fontsource-variable', font, 'files'), { maxAge: '30d', index: false }));
-  }
+  app.use('/fonts', express.static(
+    path.join(ROOT, 'node_modules/@fontsource-variable/schibsted-grotesk/files'), { maxAge: '30d', index: false }));
   app.use(express.static(path.join(ROOT, 'public'), { maxAge: config.onRailway ? '1h' : 0 }));
 
   app.use((req, res, next) => {
@@ -62,29 +61,35 @@ export function createApp({ config, pool }) {
 
   // ---- Public pages ----
 
+  const text = (v) => (typeof v === 'string' ? v.trim() : '');
+  const colorFrom = (v) => (Object.hasOwn(COLORS, text(v)) ? text(v) : '');
+  /** Builds links to other pages of the same results. */
+  const pager = (base, filters, hash = '') => (page) => {
+    const params = new URLSearchParams();
+    for (const [k, v] of Object.entries({ ...filters, page })) if (v) params.set(k, v);
+    return `${base}?${params}${hash}`;
+  };
+
   app.get('/', async (req, res) => {
-    const [hero, latest, hardness] = await Promise.all([
-      specimens.hero(), specimens.latest(8), specimens.hardnessCounts(),
+    const filters = { q: text(req.query.q).slice(0, 200), color: colorFrom(req.query.color) };
+    const [featured, result] = await Promise.all([
+      specimens.featured(),
+      specimens.search({ ...filters, fields: NAME_AND_PLACE, page: parseId(text(req.query.page)) || 1 }),
     ]);
-    res.render('home', { title: '', hero, latest, hardness });
+    res.render('home', { title: '', featured, filters, result, pageUrl: pager('/', filters, '#gallery') });
   });
 
   app.get('/specimens', async (req, res) => {
-    const text = (v) => (typeof v === 'string' ? v.trim() : '');
     const hardness = Number(text(req.query.hardness));
     const filters = {
       q: text(req.query.q).slice(0, 200),
+      color: colorFrom(req.query.color),
       kind: ['mineral', 'rock'].includes(req.query.kind) ? req.query.kind : '',
       hardness: Number.isInteger(hardness) && hardness >= 1 && hardness <= 10 ? hardness : null,
       sort: req.query.sort === 'name' ? 'name' : 'newest',
     };
     const result = await specimens.search({ ...filters, page: parseId(text(req.query.page)) || 1 });
-    const pageUrl = (page) => {
-      const params = new URLSearchParams();
-      for (const [k, v] of Object.entries({ ...filters, page })) if (v) params.set(k, v);
-      return `/specimens?${params}`;
-    };
-    res.render('gallery', { title: 'Specimens', filters, result, pageUrl });
+    res.render('gallery', { title: 'Search the collection', filters, result, pageUrl: pager('/specimens', filters) });
   });
 
   app.get('/specimens/:slug', async (req, res, next) => {

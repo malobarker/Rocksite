@@ -1,7 +1,14 @@
   </main>
-  <footer class="site-footer">
-    <span><%= siteName %></span>
-    <% if (!isAdmin) { %><a href="/admin/login" rel="nofollow">Admin</a><% } %>
+  <footer class="site-footer" id="contact">
+    <div class="wrap">
+      <% if (contactEmail) { %>
+        <div>
+          <h2>Ask about a specimen</h2>
+          <p>Email <a href="mailto:<%= contactEmail %>"><%= contactEmail %></a> with the name of the piece.</p>
+        </div>
+      <% } %>
+      <p><%= siteName %><% if (!isAdmin) { %> <a class="admin-link" href="/admin/login" rel="nofollow">Admin</a><% } %></p>
+    </div>
   </footer>
 </body>
 </html>
