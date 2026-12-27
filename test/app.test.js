@@ -162,6 +162,8 @@ test('home page: search by name and place, color buttons, one featured specimen'
   await send(`/admin/specimens/${sunstone}`, { method: 'POST', body: form({ name: 'Sunstone', kind: 'mineral', color_group: 'Gold', featured: 'on' }) });
   assert.equal(await featured(), 'Sunstone');
   assert.equal((await pool.query('SELECT count(*)::int AS n FROM specimens WHERE featured')).rows[0].n, 1);
+  const stylesheet = (await (await send('/')).text()).match(/\/styles\.css\?v=[0-9a-f]{10}/)[0];
+  assert.equal((await send(stylesheet)).status, 200, 'fingerprinted so browsers drop old styles');
   assert.match(await (await send('/')).text(), /mailto:hello@example\.com/);
 
   // Specimens saved before the color buttons existed get a color from their description, once.

@@ -1,3 +1,5 @@
+import { createHash } from 'node:crypto';
+import { readFileSync } from 'node:fs';
 import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
@@ -26,7 +28,17 @@ export function createApp({ config, pool }) {
   app.engine('ejs', ejs.renderFile);
   app.set('view engine', 'ejs');
   if (config.onRailway) app.enable('view cache');
+  // Adds a fingerprint of the file to its address, so a new deploy never shows old cached styles.
+  const fingerprints = new Map();
+  const asset = (name) => {
+    if (!fingerprints.has(name) || !config.onRailway) {
+      const file = readFileSync(path.join(ROOT, 'public', name));
+      fingerprints.set(name, createHash('sha256').update(file).digest('hex').slice(0, 10));
+    }
+    return `/${name}?v=${fingerprints.get(name)}`;
+  };
   Object.assign(app.locals, format, {
+    asset,
     siteName: "R&M's Rocks and Minerals",
     contactEmail: config.contactEmail,
     COLORS, MOHS, CRYSTAL_SYSTEMS, MAX_PHOTOS, MAX_PHOTO_MB,

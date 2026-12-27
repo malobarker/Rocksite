@@ -1,11 +1,11 @@
 <%- include('partials/head', { fullWidth: true }) %>
 <section class="banner">
   <div class="wrap">
-    <h1>Fine minerals from around the world</h1>
+    <h1><span>Fine minerals from around the world</span></h1>
     <p>Every specimen is photographed, measured and recorded with the place it was found.</p>
     <a class="button light" href="#gallery">View the collection</a>
   </div>
-  <img src="/banner.jpg" width="1280" height="720" alt="Purple amethyst crystals on a dark rock base">
+  <img src="<%= asset('banner.jpg') %>" width="1280" height="720" alt="Purple amethyst crystals on a dark rock base">
 </section>
 
 <section class="wrap gallery" id="gallery">
@@ -56,5 +56,5 @@
     </div>
   </section>
 <% } %>
-<script src="/gallery.js" defer></script>
+<script src="<%= asset('gallery.js') %>" defer></script>
 <%- include('partials/foot') %>
