@@ -1,13 +1,11 @@
 <%- include('partials/head', { fullWidth: true }) %>
 <section class="banner">
   <div class="wrap">
-    <div class="banner-text">
-      <h1>See the earth in close detail</h1>
-      <p>Crystals, ores and gemstones. Each one is photographed, measured and labeled with the place it came from.</p>
-      <a class="button pink" href="#gallery">Browse the collection</a>
-    </div>
-    <img class="banner-art" src="/crystals.svg" width="620" height="620" alt="Drawing of a pink and green tourmaline crystal cluster">
+    <h1>Fine minerals from around the world</h1>
+    <p>Every specimen is photographed, measured and recorded with the place it was found.</p>
+    <a class="button light" href="#gallery">View the collection</a>
   </div>
+  <img src="/banner.jpg" width="1280" height="720" alt="Purple amethyst crystals on a dark rock base">
 </section>
 
 <section class="wrap gallery" id="gallery">
@@ -15,36 +13,32 @@
     <%# Pressing Enter uses a form's first button, so this one keeps the chosen color. %>
     <button class="visually-hidden" name="color" value="<%= filters.color %>" tabindex="-1">Search</button>
     <div class="gallery-head">
-      <div>
-        <h2>The collection</h2>
-        <p><span id="count" role="status"><%= result.total %> <%= result.total === 1 ? 'specimen' : 'specimens' %></span>
-          <a href="/specimens">More filters</a></p>
-      </div>
+      <h2>The collection</h2>
       <div class="search-field">
         <label for="q">Search by name or place</label>
-        <input id="q" type="search" name="q" value="<%= filters.q %>" placeholder="Try Oregon or fluorite" autocomplete="off">
+        <input id="q" type="search" name="q" value="<%= filters.q %>" placeholder="Try Arkansas" autocomplete="off">
       </div>
     </div>
     <div class="colors" role="group" aria-label="Filter by color">
-      <% [['All', ''], ...Object.keys(COLORS).map((c) => [c, c])].forEach(([label, value]) => { %>
-        <button name="color" value="<%= value %>" aria-pressed="<%= filters.color === value %>">
-          <span class="swatch" style="background: <%= COLORS[value] || 'var(--all-swatch)' %>"></span><%= label %>
-        </button>
+      <% [['All', ''], ...COLORS.map((c) => [c, c])].forEach(([label, value]) => { %>
+        <button name="color" value="<%= value %>" aria-pressed="<%= filters.color === value %>"><%= label %></button>
       <% }) %>
     </div>
   </form>
   <div id="results">
-    <%- include('partials/results', { filtered: filters.q || filters.color, noMatch: 'No specimens match. Clear the search or pick All.' }) %>
+    <%- include('partials/results', { filtered: filters.q || filters.color, noMatch: 'No specimens match. Clear the search or choose All.' }) %>
   </div>
+  <p class="gallery-note"><span id="count" role="status"><%= result.total %> <%= result.total === 1 ? 'specimen' : 'specimens' %></span>
+    <a href="/specimens">Search by formula, hardness and more</a></p>
 </section>
 
 <% if (featured) {
   const facts = [
-    [featured.kind === 'rock' ? 'Rock' : 'Mineral', featured.classification],
+    ['Formula', featured.formula && formulaHtml(featured.formula)],
     ['Hardness', hardnessText(featured)],
-    ['Size', featured.dimensions],
-    ['Found in', featured.locality],
-  ].filter(([, value]) => value); %>
+    ['Size', featured.dimensions && escapeHtml(featured.dimensions)],
+    ['Found in', featured.locality && escapeHtml(featured.locality)],
+  ].filter(([, html]) => html); %>
   <section class="featured" id="featured">
     <div class="wrap">
       <a class="photo" href="<%= specimenPath(featured) %>" tabindex="-1">
@@ -56,7 +50,7 @@
         <h2><a href="<%= specimenPath(featured) %>"><%= featured.name %></a></h2>
         <% if (featured.description) { %><p><%= excerpt(featured.description, 320) %></p><% } %>
         <% if (facts.length) { %>
-          <dl class="facts"><% facts.forEach(([label, value]) => { %><div><dt><%= label %></dt><dd><%= value %></dd></div><% }) %></dl>
+          <dl class="facts"><% facts.forEach(([label, html]) => { %><div><dt><%= label %></dt><dd class="formula"><%- html %></dd></div><% }) %></dl>
         <% } %>
       </div>
     </div>

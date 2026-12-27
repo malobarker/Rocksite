@@ -31,7 +31,7 @@ const SCHEMA = `
   );
   CREATE INDEX IF NOT EXISTS photos_specimen_idx ON photos (specimen_id);
 
-  -- The color button a specimen appears under. NULL means nobody has chosen yet, so take
+  -- The color tab a specimen appears under. NULL means nobody has chosen yet, so take
   -- the first color named in the free-text description. The admin form always saves a value.
   ALTER TABLE specimens ADD COLUMN IF NOT EXISTS color_group text;
   UPDATE specimens

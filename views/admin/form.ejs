@@ -35,9 +35,9 @@
       <label for="color_group">Color</label>
       <select id="color_group" name="color_group" aria-describedby="color_group-hint">
         <option value="">None of these</option>
-        <% Object.keys(COLORS).forEach((c) => { %><option <%= specimen.color_group === c ? 'selected' : '' %>><%= c %></option><% }) %>
+        <% COLORS.forEach((c) => { %><option <%= specimen.color_group === c ? 'selected' : '' %>><%= c %></option><% }) %>
       </select>
-      <small id="color_group-hint">The color button that shows this specimen on the home page.</small>
+      <small id="color_group-hint">The color tab that shows this specimen on the home page.</small>
     </div>
     <% text('color', 'Color details', { max: 200, hint: 'For example deep blue with green edges.' }) %>
     <div class="field">
@@ -64,7 +64,7 @@
     </div>
     <label class="check field-wide">
       <input type="checkbox" name="featured" <%= specimen.featured ? 'checked' : '' %>>
-      Featured: show in the pink section of the home page. Replaces the current one.
+      Featured: show in the large section below the collection on the home page. Replaces the current one.
     </label>
     <div class="field field-wide">
       <label for="photos-input">Add photos</label>

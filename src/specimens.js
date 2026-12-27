@@ -3,10 +3,8 @@ export const PAGE_SIZE = 24;
 export const MOHS = ['Talc', 'Gypsum', 'Calcite', 'Fluorite', 'Apatite',
   'Orthoclase', 'Quartz', 'Topaz', 'Corundum', 'Diamond'];
 
-/** The color buttons on the home page, with the swatch each one shows. */
-export const COLORS = {
-  Purple: '#9767d3', Green: '#1f8f62', Blue: '#2653cf', Pink: '#e65a5c', Gold: '#c9a53a', Clear: '#bdd3de',
-};
+/** The color tabs on the home page. */
+export const COLORS = ['Purple', 'Green', 'Blue', 'Pink', 'Gold', 'Clear'];
 
 export const CRYSTAL_SYSTEMS = ['Isometric (cubic)', 'Tetragonal', 'Orthorhombic', 'Hexagonal',
   'Trigonal', 'Monoclinic', 'Triclinic', 'Amorphous'];
@@ -47,7 +45,7 @@ export function parseForm(body = {}) {
     errors.push('Choose mineral or rock.');
   }
 
-  values.color_group = Object.hasOwn(COLORS, body.color_group) ? body.color_group : '';
+  values.color_group = COLORS.includes(body.color_group) ? body.color_group : '';
 
   for (const field of ['hardness_min', 'hardness_max']) {
     const raw = text(body[field]);

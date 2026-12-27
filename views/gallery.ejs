@@ -9,7 +9,7 @@
     <label for="color">Color</label>
     <select id="color" name="color">
       <option value="">Any</option>
-      <% Object.keys(COLORS).forEach((c) => { %><option <%= filters.color === c ? 'selected' : '' %>><%= c %></option><% }) %>
+      <% COLORS.forEach((c) => { %><option <%= filters.color === c ? 'selected' : '' %>><%= c %></option><% }) %>
     </select>
   </div>
   <div class="field">

@@ -1,4 +1,4 @@
-const escapeHtml = (s) => s.replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
+export const escapeHtml = (s) => s.replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
 
 /** "SiO2" -> "SiO<sub>2</sub>". Leaves hydrate counts such as the 2 in "·2H2O" alone. */
 export const formulaHtml = (formula) =>

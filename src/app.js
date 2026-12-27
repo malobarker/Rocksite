@@ -48,7 +48,7 @@ export function createApp({ config, pool }) {
 
   app.use('/photos', express.static(config.photoDir, { immutable: true, maxAge: '1y', index: false }));
   app.use('/fonts', express.static(
-    path.join(ROOT, 'node_modules/@fontsource-variable/schibsted-grotesk/files'), { maxAge: '30d', index: false }));
+    path.join(ROOT, 'node_modules/@fontsource-variable/hanken-grotesk/files'), { maxAge: '30d', index: false }));
   app.use(express.static(path.join(ROOT, 'public'), { maxAge: config.onRailway ? '1h' : 0 }));
 
   app.use((req, res, next) => {
@@ -62,7 +62,7 @@ export function createApp({ config, pool }) {
   // ---- Public pages ----
 
   const text = (v) => (typeof v === 'string' ? v.trim() : '');
-  const colorFrom = (v) => (Object.hasOwn(COLORS, text(v)) ? text(v) : '');
+  const colorFrom = (v) => (COLORS.includes(text(v)) ? text(v) : '');
   /** Builds links to other pages of the same results. */
   const pager = (base, filters, hash = '') => (page) => {
     const params = new URLSearchParams();

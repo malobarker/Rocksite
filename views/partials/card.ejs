@@ -7,9 +7,10 @@
         <span>No photo yet</span>
       <% } %>
     </div>
-    <h3><%= item.name %></h3>
+    <div class="card-title">
+      <h3><%= item.name %></h3>
+      <% if (item.dimensions) { %><span><%= item.dimensions %></span><% } %>
+    </div>
   </a>
   <% if (item.locality) { %><p><%= item.locality %></p><% } %>
-  <% const facts = [hardnessText(item) && `Hardness ${hardnessText(item)}`, item.dimensions].filter(Boolean).join(', '); %>
-  <% if (facts) { %><p><%= facts %></p><% } %>
 </li>

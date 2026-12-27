@@ -7,14 +7,14 @@
   <% if (description) { %><meta name="description" content="<%= description %>"><% } %>
   <meta property="og:title" content="<%= title || siteName %>">
   <% if (image) { %><meta property="og:image" content="<%= origin + image %>"><% } %>
-  <meta name="theme-color" content="#0d4f42">
+  <meta name="theme-color" content="#0e0f11">
   <link rel="icon" href="/icon.svg" type="image/svg+xml">
-  <link rel="preload" href="/fonts/schibsted-grotesk-latin-wght-normal.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="preload" href="/fonts/hanken-grotesk-latin-wght-normal.woff2" as="font" type="font/woff2" crossorigin>
   <link rel="stylesheet" href="/styles.css">
 </head>
 <body>
   <a class="skip" href="#main">Skip to content</a>
-  <header class="site-header">
+  <header class="site-header<%= locals.fullWidth ? ' over-banner' : '' %>">
     <div class="wrap">
       <a class="site-name" href="/"><%= siteName %></a>
       <nav aria-label="Main">

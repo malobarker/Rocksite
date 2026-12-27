@@ -43,7 +43,7 @@ If a deploy fails, its logs say which variable or volume is missing.
 ## Good to know
 
 - Photos are saved as WebP, up to 2000 px on the long side, with location data removed. Keep your originals.
-- The home page search looks at name and place. The color buttons use the Color field in the admin form.
+- The home page search looks at name and place. The color tabs use the Color field in the admin form.
 - One specimen is featured at a time. If none is ticked, the most recently saved one is shown.
 - iPhone HEIC files cannot be read. Export them as JPEG first.
 - Turn on backups for both the volume and the database: photos live in one, specimen details in the other.
