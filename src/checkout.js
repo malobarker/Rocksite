@@ -145,8 +145,7 @@ export function checkoutRoutes({ config, pool, auth, shop, shipping, specimens }
         quote,
         option,
         ownSession: readCookie(req, 'rm_checkout'),
-        successUrl: `${res.locals.origin}/thank-you?session_id={CHECKOUT_SESSION_ID}`,
-        cancelUrl: `${res.locals.origin}/cart/cancel`,
+        origin: res.locals.origin,
       });
     } catch (err) {
       console.error('Checkout could not be started:', err.message);
@@ -180,6 +179,6 @@ export function checkoutRoutes({ config, pool, auth, shop, shipping, specimens }
   return router;
 }
 
-/** Whether a piece can go in the cart: priced, linked to Stripe, unsold and with a box to ship in. */
+/** Whether a piece can go in the cart: priced, unsold and with a box to ship in. */
 export const buyable = ({ shop, shipping, settings }) => (specimen) => Boolean(
   shipping.enabled && settings.from && isPacked(specimen) && shop.canSell(specimen));

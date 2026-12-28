@@ -15,10 +15,11 @@ import { isPacked } from './packing.js';
 import { photoStore } from './photos.js';
 import { parseSettings, settingsStore } from './settings.js';
 import { createShipping, STATES } from './shipping.js';
-import { createShop, ShopError } from './shop.js';
+import { createShop } from './shop.js';
 import { COLORS, NAME_AND_PLACE, parseForm, specimenStore } from './specimens.js';
 
 const ROOT = path.join(path.dirname(fileURLToPath(import.meta.url)), '..');
+const WEBHOOK_PATH = '/webhooks/stripe';
 const MAX_PHOTOS = 10;
 const MAX_PHOTO_MB = 25;
 
@@ -27,7 +28,7 @@ export function createApp({ config, pool, stripeOptions, shippoUrl }) {
   const auth = createAuth(config);
   const specimens = specimenStore(pool);
   const photos = photoStore(config.photoDir);
-  const shop = createShop({ pool, secretKey: config.stripeSecretKey, stripeOptions });
+  const shop = createShop({ pool, secretKey: config.stripeSecretKey, webhookSecret: config.stripeWebhookSecret, stripeOptions });
   const shipping = createShipping({ apiKey: config.shippoApiKey, baseUrl: shippoUrl });
   const settings = settingsStore(pool);
 
@@ -49,7 +50,7 @@ export function createApp({ config, pool, stripeOptions, shippoUrl }) {
     asset,
     siteName: "R&M's Rocks and Minerals",
     contactEmail: config.contactEmail,
-    shopEnabled: shop.enabled, isPacked,
+    isPacked,
     COLORS, STATES, MAX_PHOTOS, MAX_PHOTO_MB,
     description: '', image: '', isAdmin: false, cartCount: 0,
   });
@@ -68,6 +69,23 @@ export function createApp({ config, pool, stripeOptions, shippoUrl }) {
 
   app.get('/healthz', async (req, res) => {
     await pool.query('SELECT 1');
+    res.send('ok');
+  });
+
+  // Stripe reports payments here. The signature covers the exact bytes, so the body stays raw.
+  app.post(WEBHOOK_PATH, express.raw({ type: '*/*', limit: '1mb' }), async (req, res) => {
+    if (!shop.webhookEnabled) {
+      console.error('Stripe sent a message, but STRIPE_SECRET_KEY or STRIPE_WEBHOOK_SECRET is not set.');
+      return res.status(503).send('Webhook is not set up');
+    }
+    let act;
+    try {
+      act = shop.webhook(req.body, req.get('stripe-signature') || '');
+    } catch (err) {
+      console.error('Rejected a webhook message:', err.message.split('\n')[0]);
+      return res.status(400).send('Invalid signature');
+    }
+    await act(); // if the database is down this fails, and Stripe sends the message again
     res.send('ok');
   });
 
@@ -172,6 +190,7 @@ export function createApp({ config, pool, stripeOptions, shippoUrl }) {
         !shipping.enabled && 'Add SHIPPO_API_KEY in Railway.',
         !res.locals.settings.from && 'Add your ship from address in Shipping settings.',
       ].filter(Boolean),
+      webhookUrl: shop.webhookEnabled ? '' : res.locals.origin + WEBHOOK_PATH,
     });
   });
 
@@ -240,17 +259,7 @@ export function createApp({ config, pool, stripeOptions, shippoUrl }) {
     try {
       const { values, errors } = parseForm(req.body);
       const wasSelling = existing && (existing.price_cents !== values.price_cents
-        || existing.stripe_id !== values.stripe_id || (values.soldChanged && values.sold));
-      const idIsNew = values.stripe_id && (!existing || existing.stripe_id !== values.stripe_id
-        || existing.price_cents !== values.price_cents);
-      if (!errors.length && !req.uploadError && idIsNew && shop.enabled) {
-        try {
-          values.price_cents = await shop.checkId(values.stripe_id, values.price_cents);
-        } catch (err) {
-          if (!(err instanceof ShopError)) throw err;
-          errors.push(err.message);
-        }
-      }
+        || (values.soldChanged && values.sold));
       // A failed upload stops reading the form, so the other fields may be missing too.
       const problems = req.uploadError ? [req.uploadError] : errors;
       if (problems.length) {

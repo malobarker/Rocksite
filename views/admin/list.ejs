@@ -5,6 +5,7 @@
 </div>
 <% if (deleted) { %><p class="notice" role="status">Specimen deleted.</p><% } %>
 <% if (missing.length) { %><div class="notice missing"><p>Buying is off until this is done:</p><ul><% missing.forEach((m) => { %><li><%= m %></li><% }) %></ul></div><% } %>
+<% if (webhookUrl) { %><div class="notice missing"><p>Stripe cannot report payments yet. In Stripe, add a webhook with the address below, then add its signing secret in Railway as STRIPE_WEBHOOK_SECRET.</p><p><strong><%= webhookUrl %></strong></p></div><% } %>
 <% if (items.length) { %>
   <ul class="admin-list">
     <% items.forEach((item) => { %>
@@ -13,7 +14,7 @@
         <div>
           <a class="admin-name" href="/admin/specimens/<%= item.id %>"><%= item.name %></a>
           <p><%= [item.sold ? 'Sold' : priceText(item), item.catalog_no, item.locality, item.featured ? 'Featured' : '', item.cover_key ? '' : 'No photo',
-            !item.sold && !item.stripe_id ? 'No Stripe ID' : '', !item.sold && !isPacked(item) ? 'No packed weight or box size' : ''].filter(Boolean).join(', ') %></p>
+            !item.sold && !item.price_cents ? 'No price' : '', !item.sold && !isPacked(item) ? 'No packed weight or box size' : ''].filter(Boolean).join(', ') %></p>
         </div>
         <a href="<%= specimenPath(item) %>" aria-label="View <%= item.name %> on the site">View</a>
       </li>

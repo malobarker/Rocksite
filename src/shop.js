@@ -1,10 +1,8 @@
 import Stripe from 'stripe';
+import { photoUrl } from './format.js';
 
 const HOLD_MINUTES = 31; // Stripe's minimum is 30
 const isMissing = (err) => err?.code === 'resource_missing';
-
-/** A problem the person filling in the admin form can fix. */
-export class ShopError extends Error {}
 
 /** What a buyer agreed to for one specimen. If any of it changes, they must look again. */
 export const snapshot = (s) => ({
@@ -16,7 +14,7 @@ export const snapshot = (s) => ({
  * Sells specimens through Stripe Checkout. Each specimen is one of a kind, so it can be in
  * only one open checkout at a time, and a finished checkout marks everything in it sold.
  */
-export function createShop({ pool, secretKey, stripeOptions = {} }) {
+export function createShop({ pool, secretKey, webhookSecret, stripeOptions = {} }) {
   const stripe = secretKey
     ? new Stripe(secretKey, { timeout: 10_000, maxNetworkRetries: 1, ...stripeOptions })
     : null;
@@ -68,58 +66,25 @@ export function createShop({ pool, secretKey, stripeOptions = {} }) {
     return false;
   }
 
-  const lineItem = ({ stripe_id: id, price_cents: cents }) => (id.startsWith('price_')
-    ? { price: id, quantity: 1 }
-    : { price_data: { currency: 'usd', unit_amount: cents, product: id }, quantity: 1 });
+  const usd = (cents, product) => ({
+    quantity: 1, price_data: { currency: 'usd', unit_amount: cents, product_data: product },
+  });
 
   const shop = {
     enabled: Boolean(stripe),
-    canSell: (s) => Boolean(stripe && s.price_cents && s.stripe_id && !s.sold),
-
-    /**
-     * Checks a Stripe ID and returns the price in cents. Fills in a blank price from Stripe,
-     * and refuses a price that differs from what Stripe would charge.
-     */
-    async checkId(id, cents) {
-      let price;
-      try {
-        if (id.startsWith('price_')) {
-          price = await stripe.prices.retrieve(id);
-          if (!price.active) throw new ShopError('That price is archived in Stripe.');
-        } else {
-          const product = await stripe.products.retrieve(id, { expand: ['default_price'] });
-          if (!product.active) throw new ShopError('That product is archived in Stripe.');
-          if (cents) return cents;
-          price = product.default_price;
-          if (!price) throw new ShopError('That Stripe product has no price. Type a price here.');
-        }
-      } catch (err) {
-        if (err instanceof ShopError) throw err;
-        if (isMissing(err)) {
-          throw new ShopError('Stripe does not have that ID. Check it, and that the ID and your '
-            + 'Stripe key are both live or both test.');
-        }
-        console.error('Stripe lookup failed:', err.message);
-        throw new ShopError('Stripe could not check that ID. Check STRIPE_SECRET_KEY, then try again.');
-      }
-      if (price.type !== 'one_time' || price.currency !== 'usd' || !price.unit_amount) {
-        throw new ShopError('That Stripe price must be a one-time amount in US dollars.');
-      }
-      if (cents && cents !== price.unit_amount) {
-        throw new ShopError(`Stripe charges $${(price.unit_amount / 100).toFixed(2)} for that ID, which differs `
-          + 'from the price here. Make them match, or leave the price blank to use Stripe’s.');
-      }
-      return price.unit_amount;
-    },
+    webhookEnabled: Boolean(stripe && webhookSecret),
+    canSell: (s) => Boolean(stripe && s.price_cents && !s.sold),
 
     /**
      * Starts a checkout for a quote and the shipping option chosen from it.
      * Returns { session }, or { problem: 'sold' | 'held' | 'changed' | 'unavailable' }.
      */
-    buy: ({ quote, option, ownSession, successUrl, cancelUrl }) => oneAtATime(async (client) => {
+    buy: ({ quote, option, ownSession, origin }) => oneAtATime(async (client) => {
       const ids = quote.items.map((item) => item.id);
       const load = async () => (await client.query(
-        'SELECT * FROM specimens WHERE id = ANY($1::int[]) ORDER BY id', [ids])).rows;
+        `SELECT s.*, (SELECT key FROM photos WHERE specimen_id = s.id
+           ORDER BY is_cover DESC, id LIMIT 1) AS cover_key
+         FROM specimens s WHERE id = ANY($1::int[]) ORDER BY id`, [ids])).rows;
 
       const sessions = new Set((await load()).map((s) => s.checkout_session).filter(Boolean));
       for (const id of sessions) {
@@ -131,16 +96,6 @@ export function createShop({ pool, secretKey, stripeOptions = {} }) {
       if (specimens.length !== ids.length || !specimens.every(shop.canSell)) return { problem: 'unavailable' };
       const agreed = new Map(quote.items.map((item) => [item.id, JSON.stringify(item)]));
       if (specimens.some((s) => agreed.get(s.id) !== JSON.stringify(snapshot(s)))) return { problem: 'changed' };
-
-      // An ID may have been saved before the Stripe key was added, so was never compared.
-      for (const s of specimens.filter((x) => x.stripe_id.startsWith('price_'))) {
-        try {
-          await shop.checkId(s.stripe_id, s.price_cents);
-        } catch (err) {
-          console.error(`Specimen ${s.id} cannot be sold:`, err.message);
-          return { problem: 'unavailable' };
-        }
-      }
 
       const { address: to, parcel } = quote;
       const names = specimens.map((s) => s.name).join(', ').slice(0, 450);
@@ -160,20 +115,17 @@ export function createShop({ pool, secretKey, stripeOptions = {} }) {
         mode: 'payment',
         payment_method_types: ['card'], // paid at once, so "complete" always means paid
         line_items: [
-          ...specimens.map(lineItem),
-          {
-            quantity: 1,
-            price_data: {
-              currency: 'usd',
-              unit_amount: option.cents,
-              product_data: { name: `${option.handling_cents ? 'Shipping and handling' : 'Shipping'}: ${service}` },
-            },
-          },
+          ...specimens.map((s) => usd(s.price_cents, {
+            name: s.name, ...(s.cover_key && { images: [origin + photoUrl(s.cover_key, 'small')] }),
+          })),
+          usd(option.cents, {
+            name: `${option.handling_cents ? 'Shipping and handling' : 'Shipping'}: ${service}`,
+          }),
         ],
         phone_number_collection: { enabled: true },
         expires_at: Math.floor(Date.now() / 1000) + HOLD_MINUTES * 60,
-        success_url: successUrl,
-        cancel_url: cancelUrl,
+        success_url: `${origin}/thank-you?session_id={CHECKOUT_SESSION_ID}`,
+        cancel_url: `${origin}/cart/cancel`,
         metadata,
         payment_intent_data: {
           description: names,
@@ -192,6 +144,23 @@ export function createShop({ pool, secretKey, stripeOptions = {} }) {
         'UPDATE specimens SET checkout_session = $2 WHERE id = ANY($1::int[])', [ids, session.id]);
       return { session };
     }),
+
+    /**
+     * Checks that a message really came from Stripe, throwing if not, and returns the function
+     * that acts on it. Stripe may send a message more than once, which is harmless here.
+     */
+    webhook(rawBody, signature) {
+      const { type, data: { object: session } } = stripe.webhooks.constructEvent(rawBody, signature, webhookSecret);
+      if (type === 'checkout.session.completed' && session.payment_status === 'paid') {
+        return () => pool.query(
+          'UPDATE specimens SET sold = true, checkout_session = NULL WHERE checkout_session = $1', [session.id]);
+      }
+      if (type === 'checkout.session.expired') {
+        return () => pool.query(
+          'UPDATE specimens SET checkout_session = NULL WHERE checkout_session = $1', [session.id]);
+      }
+      return () => {}; // a type of message the shop does not need
+    },
 
     /** Ends the open checkout a specimen is in, if any. */
     release: (id) => oneAtATime(async (client) => {
@@ -220,7 +189,7 @@ export function createShop({ pool, secretKey, stripeOptions = {} }) {
       return { name: session.metadata.specimen };
     },
 
-    /** Marks sales whose buyer never came back to the site, and frees abandoned checkouts. */
+    /** Backup for a webhook that is missing or late: asks Stripe how each open checkout ended. */
     async settleAll() {
       await pool.query("DELETE FROM quotes WHERE created_at < now() - interval '1 day'");
       if (!stripe) return;

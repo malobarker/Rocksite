@@ -44,7 +44,6 @@ const SCHEMA = `
     ADD COLUMN IF NOT EXISTS weight_lbs double precision,
     ADD COLUMN IF NOT EXISTS weight_ozs double precision,
     ADD COLUMN IF NOT EXISTS price_cents integer,
-    ADD COLUMN IF NOT EXISTS stripe_id text NOT NULL DEFAULT '',
     ADD COLUMN IF NOT EXISTS sold boolean NOT NULL DEFAULT false,
     ADD COLUMN IF NOT EXISTS checkout_session text,
     ADD COLUMN IF NOT EXISTS packed_lbs double precision,

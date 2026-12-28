@@ -63,11 +63,6 @@ export function parseForm(body = {}) {
     else errors.push('Price must be an amount in dollars of at least 0.50, such as 45 or 45.00.');
   }
 
-  values.stripe_id = text(body.stripe_id);
-  if (values.stripe_id && !/^(price|prod)_[A-Za-z0-9]{1,200}$/.test(values.stripe_id)) {
-    errors.push('A Stripe ID starts with prod_ or price_. Copy it from the product’s page in Stripe.');
-  }
-
   values.featured = body.featured === 'on';
   values.sold = body.sold === 'on';
   // The specimen may sell while this form is open. Saving must not put it back on sale,
@@ -77,7 +72,7 @@ export function parseForm(body = {}) {
 }
 
 const COLUMNS = [...Object.keys(TEXT_FIELDS), ...Object.keys(NUMBER_FIELDS),
-  'color_group', 'price_cents', 'stripe_id', 'featured'];
+  'color_group', 'price_cents', 'featured'];
 
 export function specimenStore(pool) {
   // Only one specimen is featured at a time, so ticking the box always changes the home page.

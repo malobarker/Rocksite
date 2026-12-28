@@ -5,6 +5,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { after, before, test } from 'node:test';
 import sharp from 'sharp';
+import Stripe from 'stripe';
 import { createApp } from '../src/app.js';
 import { loadConfig } from '../src/config.js';
 import { createPool, prepareDatabase } from '../src/db.js';
@@ -15,7 +16,7 @@ import { startFakeShippo } from './fake-shippo.js';
 import { startFakeStripe } from './fake-stripe.js';
 
 const PASSWORD = 'correct horse battery';
-const env = { DATABASE_URL: process.env.TEST_DATABASE_URL, ADMIN_PASSWORD: PASSWORD, SESSION_SECRET: 'x'.repeat(40), CONTACT_EMAIL: 'hello@example.com', STRIPE_SECRET_KEY: 'sk_test_x', SHIPPO_API_KEY: 'shippo_test_x' };
+const env = { DATABASE_URL: process.env.TEST_DATABASE_URL, ADMIN_PASSWORD: PASSWORD, SESSION_SECRET: 'x'.repeat(40), CONTACT_EMAIL: 'hello@example.com', STRIPE_SECRET_KEY: 'sk_test_x', STRIPE_WEBHOOK_SECRET: 'whsec_test', SHIPPO_API_KEY: 'shippo_test_x' };
 let shippo, stripe, settleSales, pool, server, base, dir, cookie;
 
 const send = (url, { headers = {}, ...options } = {}) =>
@@ -245,8 +246,6 @@ test('selling: cart, shipping choice, one buyer at a time, sold', async () => {
 
   for (const [fields, problem] of [
     [{ price: 'lots' }, /Price must be/], [{ price: '0.10' }, /Price must be/],
-    [{ stripe_id: 'plink_1' }, /starts with prod_/], [{ stripe_id: 'price_nope' }, /does not have that ID/],
-    [{ stripe_id: 'price_monthly' }, /one-time/], [{ stripe_id: 'price_good', price: '50' }, /\$45\.00/],
     [{ length_in: 'big' }, /Length must be/], [{ box_width_in: '-1' }, /Box width must be/],
   ]) {
     const res = await save(fields);
@@ -255,10 +254,10 @@ test('selling: cart, shipping choice, one buyer at a time, sold', async () => {
   }
 
   const create = async (fields) => Number((await save(fields)).headers.get('location').match(/\d+/)[0]);
-  const id = await create({ stripe_id: 'price_good', ...packed });
-  const other = await create({ name: 'Agate', stripe_id: 'prod_good', price: '1,200.50', ...packed, packed_ozs: '' });
-  const unpacked = await create({ name: 'Loose', stripe_id: 'prod_good', price: '5' });
-  assert.equal((await row(id)).price_cents, 4500, 'blank price comes from Stripe');
+  const id = await create({ price: '45', ...packed });
+  const other = await create({ name: 'Agate', price: '1,200.50', ...packed, packed_ozs: '' });
+  const unpacked = await create({ name: 'Loose', price: '5' });
+  const unpriced = await create({ name: 'Bare', ...packed });
   assert.deepEqual([(await row(id)).packed_lbs, (await row(id)).packed_ozs], [2, 4]);
 
   // Nothing can be bought until there is an address to ship from.
@@ -273,8 +272,13 @@ test('selling: cart, shipping choice, one buyer at a time, sold', async () => {
   assert.match(await (await send('/admin/settings')).text(), /value="3\.50"/);
   assert.match(await page(id), /\$45<[\s\S]*Add to cart/);
   assert.doesNotMatch(await page(unpacked, 'loose'), /Add to cart/);
+  assert.doesNotMatch(await page(unpriced, 'bare'), /Add to cart/);
+  assert.doesNotMatch(await (await send(`/admin/specimens/${id}`)).text(), /Stripe ID/);
   assert.match((await send('/cart')).headers.get('content-security-policy'), /form-action 'self' https:\/\/checkout\.stripe\.com/);
   assert.equal((await send(`/cart/add/${id}`, { ...post(), headers: { origin: 'https://evil.example' } })).status, 403);
+
+  await send(`/admin/specimens/${id}`, { method: 'POST', body: form({ name: 'Geode', price: '45', ...packed }, [['g.jpg', await photo()]]) });
+  const { rows: [{ key }] } = await pool.query('SELECT key FROM photos WHERE specimen_id = $1', [id]);
 
   // Two rocks: one box, weights added up, three cheapest rates with the handling fee.
   const ann = visitor();
@@ -299,9 +303,12 @@ test('selling: cart, shipping choice, one buyer at a time, sold', async () => {
   assert.match(await ann.pay('7'), /problem=expired/);
   assert.match(await ann.to('/cart/pay', post({ option: '1', cents: '1' })), /^https:\/\/checkout\.stripe\.com\//);
   const request = stripe.created.at(-1);
-  assert.equal(request['line_items[0][price]'], 'price_good');
+  assert.equal(request['line_items[0][price_data][product_data][name]'], 'Geode');
+  assert.equal(request['line_items[0][price_data][product_data][images][0]'], `${base}/photos/${key}-small.webp`);
+  assert.equal(request['line_items[0][price_data][unit_amount]'], '4500');
+  assert.equal(request['line_items[1][price_data][product_data][name]'], 'Agate');
+  assert.equal(request['line_items[1][price_data][product_data][images][0]'], undefined);
   assert.equal(request['line_items[1][price_data][unit_amount]'], '120050');
-  assert.equal(request['line_items[1][price_data][product]'], 'prod_good');
   assert.equal(request['line_items[2][price_data][unit_amount]'], '1390');
   assert.match(request['line_items[2][price_data][product_data][name]'], /^Shipping and handling: USPS Priority Mail, .*Flat Rate Box/);
   assert.equal(request['payment_intent_data[shipping][address][postal_code]'], '78701');
@@ -331,19 +338,34 @@ test('selling: cart, shipping choice, one buyer at a time, sold', async () => {
   await bob.go('/cart/cancel');
 
   // A price change after the shipping page was shown, or a changed cart, asks the buyer to look again.
-  await save({ name: 'Agate', stripe_id: 'prod_good', price: '900', ...packed }, other);
+  await save({ name: 'Agate', price: '900', ...packed }, other);
   assert.match(await ann.pay(), /problem=expired/);
   assert.equal(await ann.choose(id, other), '/cart/shipping');
   await ann.go(`/cart/remove/${other}`, post());
   assert.equal(await ann.to('/cart/shipping'), '/cart?problem=expired');
 
-  // Ann buys both and closes the browser. The regular check marks both sold.
+  // Ann buys both and closes the browser. Only a message signed by Stripe marks them sold.
   await ann.choose(id, other);
   await ann.pay();
   const session = ann.jar.get('rm_checkout');
   assert.equal((await send(`/thank-you?session_id=${session}`)).status, 404, 'not paid yet');
+  const webhook = (type, object, secret = 'whsec_test') => {
+    const payload = JSON.stringify({ id: 'evt_1', object: 'event', type, data: { object } });
+    const signature = Stripe.webhooks.generateTestHeaderString({ payload, secret });
+    return fetch(`${base}/webhooks/stripe`, {
+      method: 'POST', body: payload, headers: { 'stripe-signature': signature, 'content-type': 'application/json' },
+    });
+  };
+  const paid = { id: session, payment_status: 'paid' };
+  assert.equal((await webhook('checkout.session.completed', paid, 'whsec_wrong')).status, 400);
+  assert.equal((await fetch(`${base}/webhooks/stripe`, { method: 'POST', body: '{}' })).status, 400);
+  assert.equal((await webhook('checkout.session.completed', { ...paid, payment_status: 'unpaid' })).status, 200);
+  assert.equal((await webhook('customer.created', { id: 'cus_1' })).status, 200);
+  assert.equal((await row(id)).sold, false);
+  assert.match(await page(id), /Add to cart/);
   stripe.sessions.get(session).status = 'complete';
-  await settleSales();
+  assert.equal((await webhook('checkout.session.completed', paid)).status, 200);
+  assert.equal((await webhook('checkout.session.completed', paid)).status, 200, 'sent twice');
   assert.deepEqual([(await row(id)).sold, (await row(other)).sold], [true, true]);
   assert.match(await (await ann.go(`/thank-you?session_id=${session}`)).text(), /Geode, Agate/);
   assert.equal(ann.jar.size, 0, 'the cart is emptied');
@@ -351,7 +373,7 @@ test('selling: cart, shipping choice, one buyer at a time, sold', async () => {
   assert.doesNotMatch(await page(id), /Add to cart/);
 
   // Saving a form opened before the sale must not relist it; unchecking Sold must.
-  const good = { stripe_id: 'price_good', price: '45', ...packed };
+  const good = { price: '45', ...packed };
   await save(good, id);
   assert.equal((await row(id)).sold, true);
   await save({ ...good, was_sold: '1' }, id);
@@ -359,19 +381,24 @@ test('selling: cart, shipping choice, one buyer at a time, sold', async () => {
   await send(`/thank-you?session_id=${session}`);
   assert.equal((await row(id)).sold, false, 'an old thank-you link does not mark it sold again');
 
-  // Changing what is for sale ends the open checkout.
+  // Changing the price ends the open checkout.
   const cat = visitor();
   await cat.choose(id);
   await cat.pay();
-  await save({ ...good, stripe_id: 'prod_good', price: '900' }, id);
+  await save({ ...good, price: '900' }, id);
   assert.equal(stripe.sessions.get(cat.jar.get('rm_checkout')).status, 'expired');
 
-  // A price that no longer matches Stripe is never charged.
-  await pool.query("UPDATE specimens SET stripe_id = 'price_good', price_cents = 9900 WHERE id = $1", [id]);
-  const sessionsBefore = stripe.created.length;
+  // Stripe reports an abandoned checkout, which frees the piece. If the message about
+  // a payment never arrives, the regular check still marks it sold.
   await cat.choose(id);
-  assert.match(await cat.pay(), /problem=unavailable/);
-  assert.equal(stripe.created.length, sessionsBefore);
+  await cat.pay();
+  await webhook('checkout.session.expired', { id: cat.jar.get('rm_checkout') });
+  assert.deepEqual([(await row(id)).sold, (await row(id)).checkout_session], [false, null]);
+  await cat.pay();
+  stripe.sessions.get(cat.jar.get('rm_checkout')).status = 'complete';
+  await settleSales();
+  assert.equal((await row(id)).sold, true);
+  await save({ ...good, was_sold: '1' }, id);
 
   // Shippo being down or having no rates never lets an order through without shipping.
   const dan = visitor();
@@ -394,7 +421,7 @@ test('selling: cart, shipping choice, one buyer at a time, sold', async () => {
   await prepareDatabase(pool, 1);
   const converted = await row(id);
   assert.deepEqual([converted.length_in, converted.dimensions, converted.weight], [3.94, '', 'heavy']);
-  for (const n of [id, other, unpacked]) await send(`/admin/specimens/${n}/delete`, { method: 'POST' });
+  for (const n of [id, other, unpacked, unpriced]) await send(`/admin/specimens/${n}/delete`, { method: 'POST' });
   await pool.query('DELETE FROM settings');
 });
 

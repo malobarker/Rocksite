@@ -52,13 +52,7 @@
       <label for="price">Price (US dollars)</label>
       <input id="price" name="price" inputmode="decimal" autocomplete="off" maxlength="12" aria-describedby="price-hint"
         value="<%= specimen.price_cents ? (specimen.price_cents / 100).toFixed(2) : '' %>">
-      <small id="price-hint">Leave blank to use the price in Stripe.</small>
-    </div>
-    <div class="field">
-      <label for="stripe_id">Stripe ID</label>
-      <input id="stripe_id" name="stripe_id" value="<%= specimen.stripe_id %>" autocomplete="off" autocapitalize="off" spellcheck="false" aria-describedby="stripe-hint">
-      <small id="stripe-hint"><%= shopEnabled ? 'The product ID (prod_…) or price ID (price_…) from Stripe. Needed before the piece can be bought.'
-        : 'Buying is off until STRIPE_SECRET_KEY is added in Railway. You can still save an ID.' %></small>
+      <small id="price-hint">Needed before the piece can be bought.</small>
     </div>
     <div class="field field-wide">
       <label for="description">Description</label>

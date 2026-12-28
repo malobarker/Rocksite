@@ -1,17 +1,10 @@
 import path from 'node:path';
 
-/** The shop is optional, so a wrong key turns off buying instead of taking the site down. */
-function stripeKey(key) {
-  if (!key) return '';
-  if (/^(sk|rk)_/.test(key)) return key;
-  console.error('STRIPE_SECRET_KEY is not a secret key (it should start with sk_ or rk_). Buying is off.');
-  return '';
-}
-
-function shippoKey(key) {
-  if (!key) return '';
-  if (/^shippo_(live|test)_/.test(key)) return key;
-  console.error('SHIPPO_API_KEY is not a Shippo key (it should start with shippo_live_ or shippo_test_). Buying is off.');
+/** The shop is optional, so a wrong key turns part of it off instead of taking the site down. */
+function shopKey(env, name, pattern, hint) {
+  const key = env[name]?.trim() || '';
+  if (!key || pattern.test(key)) return key;
+  console.error(`${name} is ignored because it does not start with ${hint}.`);
   return '';
 }
 
@@ -42,8 +35,9 @@ export function loadConfig(env = process.env) {
     port: Number(env.PORT) || 3000,
     databaseUrl: env.DATABASE_URL,
     contactEmail: /^[^\s@]+@[^\s@]+$/.test(env.CONTACT_EMAIL?.trim() || '') ? env.CONTACT_EMAIL.trim() : '',
-    stripeSecretKey: stripeKey(env.STRIPE_SECRET_KEY?.trim()),
-    shippoApiKey: shippoKey(env.SHIPPO_API_KEY?.trim()),
+    stripeSecretKey: shopKey(env, 'STRIPE_SECRET_KEY', /^(sk|rk)_/, 'sk_ or rk_'),
+    stripeWebhookSecret: shopKey(env, 'STRIPE_WEBHOOK_SECRET', /^whsec_/, 'whsec_'),
+    shippoApiKey: shopKey(env, 'SHIPPO_API_KEY', /^shippo_(live|test)_/, 'shippo_live_ or shippo_test_'),
     adminPassword: env.ADMIN_PASSWORD,
     sessionSecret: env.SESSION_SECRET,
     photoDir: path.resolve(env.RAILWAY_VOLUME_MOUNT_PATH || 'data', 'photos'),
