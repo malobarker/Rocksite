@@ -1,0 +1,13 @@
+<ul class="order">
+  <% items.forEach((item) => { %>
+    <li>
+      <% if (item.cover_key) { %><img src="<%= photoUrl(item.cover_key, 'small') %>" alt=""><% } else { %><span class="thumb-empty"></span><% } %>
+      <div>
+        <a class="admin-name" href="<%= specimenPath(item) %>"><%= item.name %></a>
+        <% if (removable) { %><form method="post" action="/cart/remove/<%= item.id %>"><button class="link" aria-label="Remove <%= item.name %>">Remove</button></form><% } %>
+      </div>
+      <span><%= priceText(item) %></span>
+    </li>
+  <% }) %>
+</ul>
+<p class="order-total"><span>Subtotal</span> <span><%= money(subtotal) %></span></p>

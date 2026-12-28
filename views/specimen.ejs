@@ -30,9 +30,8 @@
     <h1><%= specimen.name %></h1>
     <% if (specimen.locality) { %><p class="locality"><%= specimen.locality %></p><% } %>
     <% if (specimen.sold || specimen.price_cents) { %><p class="price"><%= specimen.sold ? 'Sold' : priceText(specimen) %></p><% } %>
-    <% if (problem) { %><p class="notice" role="alert"><%= problem %></p><% } %>
     <% if (canBuy(specimen)) { %>
-      <form method="post" action="/buy/<%= specimen.id %>"><button class="buy">Buy now</button></form>
+      <form method="post" action="/cart/add/<%= specimen.id %>"><button class="buy">Add to cart</button></form>
     <% } %>
     <dl class="facts">
       <% facts.forEach(([label, value]) => { %><div><dt><%= label %></dt><dd><%= value %></dd></div><% }) %>

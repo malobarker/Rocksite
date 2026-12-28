@@ -46,7 +46,28 @@ const SCHEMA = `
     ADD COLUMN IF NOT EXISTS price_cents integer,
     ADD COLUMN IF NOT EXISTS stripe_id text NOT NULL DEFAULT '',
     ADD COLUMN IF NOT EXISTS sold boolean NOT NULL DEFAULT false,
-    ADD COLUMN IF NOT EXISTS checkout_session text;
+    ADD COLUMN IF NOT EXISTS checkout_session text,
+    ADD COLUMN IF NOT EXISTS packed_lbs double precision,
+    ADD COLUMN IF NOT EXISTS packed_ozs double precision,
+    ADD COLUMN IF NOT EXISTS box_length_in double precision,
+    ADD COLUMN IF NOT EXISTS box_width_in double precision,
+    ADD COLUMN IF NOT EXISTS box_height_in double precision;
+
+  -- One row at most.
+  CREATE TABLE IF NOT EXISTS settings (
+    id              boolean PRIMARY KEY DEFAULT true CHECK (id),
+    handling_cents  integer NOT NULL DEFAULT 0,
+    ship_from       jsonb
+  );
+
+  -- A buyer's address and the shipping prices they were shown. Deleted after a day.
+  CREATE TABLE IF NOT EXISTS quotes (
+    token       text PRIMARY KEY,
+    items       json NOT NULL, -- json keeps the order of keys, so it can be compared as text
+    address     jsonb NOT NULL,
+    parcel      jsonb NOT NULL,
+    created_at  timestamptz NOT NULL DEFAULT now()
+  );
 
   -- Rock or mineral is no longer asked for. Older databases still have the column, and the
   -- others that were removed from the site, so nothing already typed in is lost.

@@ -1,0 +1,29 @@
+<%- include('partials/head') %>
+<p class="crumb"><a href="/cart">Back to your cart</a></p>
+<h1>Choose shipping</h1>
+<div class="checkout">
+  <form method="post" action="/cart/pay">
+    <fieldset>
+      <legend class="visually-hidden">Shipping</legend>
+      <% quote.parcel.options.forEach((option, i) => { %>
+        <label class="option">
+          <input type="radio" name="option" value="<%= i %>" <%= i === 0 ? 'checked' : '' %>>
+          <span class="option-name"><%= option.name %><% if (option.box) { %><small><%= option.box %></small><% } %><small><%= option.delivery %></small></span>
+          <span class="option-price"><%= money(option.cents) %><small>Total <%= money(subtotal + option.cents) %></small></span>
+        </label>
+      <% }) %>
+    </fieldset>
+    <% if (quote.parcel.options[0].handling_cents) { %><p>Shipping prices include handling.</p><% } %>
+    <button>Continue to payment</button>
+    <small>Delivery times are the carriers’ estimates. You pay by card on Stripe’s secure page.</small>
+  </form>
+  <section aria-labelledby="order-title">
+    <h2 class="form-title" id="order-title">Order</h2>
+    <%- include('partials/order', { removable: false }) %>
+    <h2 class="form-title">Ship to</h2>
+    <% const a = quote.address; %>
+    <address><%= a.name %><br><%= a.street1 %><br><% if (a.street2) { %><%= a.street2 %><br><% } %><%= a.city %>, <%= a.state %> <%= a.zip %></address>
+    <p><a href="/cart">Change address</a></p>
+  </section>
+</div>
+<%- include('partials/foot') %>

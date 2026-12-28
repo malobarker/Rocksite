@@ -31,24 +31,23 @@
       <small id="color_group-hint">The color tab that shows this specimen on the home page.</small>
     </div>
     <% text('color', 'Color details', { max: 200, hint: 'For example deep blue with green edges.' }) %>
-    <fieldset class="field">
-      <legend>Size (inches)</legend>
-      <div class="boxes">
-        <% [['length_in', 'Length'], ['width_in', 'Width'], ['height_in', 'Height']].forEach(([name, label]) => { %>
-          <label><%= label %><input type="number" name="<%= name %>" min="0" step="any" value="<%= specimen[name] ?? '' %>"></label>
-        <% }) %>
-      </div>
-      <% if (specimen.dimensions) { %><small>Entered before as “<%= specimen.dimensions %>”. That shows until you fill in the boxes.</small><% } %>
-    </fieldset>
-    <fieldset class="field">
-      <legend>Weight</legend>
-      <div class="boxes">
-        <% [['weight_lbs', 'lbs'], ['weight_ozs', 'ozs']].forEach(([name, label]) => { %>
-          <label><%= label %><input type="number" name="<%= name %>" min="0" step="any" value="<%= specimen[name] ?? '' %>"></label>
-        <% }) %>
-      </div>
-      <% if (specimen.weight) { %><small>Entered before as “<%= specimen.weight %>”. That shows until you fill in the boxes.</small><% } %>
-    </fieldset>
+    <% const boxes = (legend, inputs, note) => { %>
+      <fieldset class="field">
+        <legend><%= legend %></legend>
+        <div class="boxes">
+          <% inputs.forEach(([name, label]) => { %>
+            <label><%= label %><input type="number" name="<%= name %>" min="0" step="any" value="<%= specimen[name] ?? '' %>"></label>
+          <% }) %>
+        </div>
+        <% if (note) { %><small><%= note %></small><% } %>
+      </fieldset>
+    <% };
+    const before = (old) => (old ? `Entered before as “${old}”. That shows until you fill in the boxes.` : '');
+    boxes('Size (inches)', [['length_in', 'Length'], ['width_in', 'Width'], ['height_in', 'Height']], before(specimen.dimensions));
+    boxes('Weight', [['weight_lbs', 'lbs'], ['weight_ozs', 'ozs']], before(specimen.weight));
+    boxes('Shipping box (inches)', [['box_length_in', 'Box length'], ['box_width_in', 'Box width'], ['box_height_in', 'Box height']],
+      'The packed box, padding included. Needed before the piece can be bought.');
+    boxes('Packed weight', [['packed_lbs', 'lbs'], ['packed_ozs', 'ozs']], 'The rock, padding and box together. Needed before the piece can be bought.'); %>
     <div class="field">
       <label for="price">Price (US dollars)</label>
       <input id="price" name="price" inputmode="decimal" autocomplete="off" maxlength="12" aria-describedby="price-hint"
@@ -58,7 +57,7 @@
     <div class="field">
       <label for="stripe_id">Stripe ID</label>
       <input id="stripe_id" name="stripe_id" value="<%= specimen.stripe_id %>" autocomplete="off" autocapitalize="off" spellcheck="false" aria-describedby="stripe-hint">
-      <small id="stripe-hint"><%= shopEnabled ? 'The product ID (prod_…) or price ID (price_…) from Stripe. Adds the Buy button.'
+      <small id="stripe-hint"><%= shopEnabled ? 'The product ID (prod_…) or price ID (price_…) from Stripe. Needed before the piece can be bought.'
         : 'Buying is off until STRIPE_SECRET_KEY is added in Railway. You can still save an ID.' %></small>
     </div>
     <div class="field field-wide">

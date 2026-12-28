@@ -13,6 +13,8 @@ const TEXT_FIELDS = {
 const NUMBER_FIELDS = {
   length_in: ['Length', 1000], width_in: ['Width', 1000], height_in: ['Height', 1000],
   weight_lbs: ['Pounds', 100000], weight_ozs: ['Ounces', 100000],
+  packed_lbs: ['Packed weight pounds', 1000], packed_ozs: ['Packed weight ounces', 16000],
+  box_length_in: ['Box length', 200], box_width_in: ['Box width', 200], box_height_in: ['Box height', 200],
 };
 const ALL_FIELDS = ['name', 'catalog_no', 'color', 'locality', 'description', 'color_group'];
 export const NAME_AND_PLACE = ['name', 'locality'];
@@ -49,8 +51,8 @@ export function parseForm(body = {}) {
       values[field] = null;
     }
   }
-  if (values.weight_ozs >= 16) {
-    [values.weight_lbs, values.weight_ozs] = splitOunces((values.weight_lbs || 0) * 16 + values.weight_ozs);
+  for (const [lbs, ozs] of [['weight_lbs', 'weight_ozs'], ['packed_lbs', 'packed_ozs']]) {
+    if (values[ozs] >= 16) [values[lbs], values[ozs]] = splitOunces((values[lbs] || 0) * 16 + values[ozs]);
   }
 
   const price = text(body.price).replace(/^\$\s*/, '').replace(/,(?=\d{3})/g, '');
@@ -109,6 +111,8 @@ export function specimenStore(pool) {
     },
 
     all: () => rows(`${WITH_COVER} ORDER BY lower(s.name), s.id`),
+
+    many: (ids) => rows(`${WITH_COVER} WHERE s.id = ANY($1::int[])`, [ids]),
 
     /** The featured specimen. If none is ticked, the newest one, preferably with a photo. */
     async featured() {

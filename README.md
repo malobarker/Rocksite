@@ -13,11 +13,12 @@ Add these three to the **web service** (not the Postgres service) in Railway:
 | `ADMIN_PASSWORD` | The password you will sign in with. At least 12 characters. |
 | `SESSION_SECRET` | A long random string, at least 32 characters. Make one with `openssl rand -hex 32`. |
 
-Two more are optional:
+These are optional. The shop needs both keys before anything can be bought:
 
 | Variable | Value |
 | --- | --- |
-| `STRIPE_SECRET_KEY` | Turns on the Buy buttons. In Stripe, under Developers, API keys, copy the secret key. `sk_test_...` takes pretend payments, `sk_live_...` real ones. |
+| `STRIPE_SECRET_KEY` | Takes payments. In Stripe, under Developers, API keys, copy the secret key. `sk_test_...` takes pretend payments, `sk_live_...` real ones. |
+| `SHIPPO_API_KEY` | Gets shipping prices. In Shippo, under Settings, API, copy the token. `shippo_test_...` gives test prices, `shippo_live_...` real ones. |
 | `CONTACT_EMAIL` | The address visitors should write to. Shown publicly in the footer. While it is not set, the contact section and menu link are hidden. |
 
 Railway sets these itself, so do not add them: `PORT`, `RAILWAY_ENVIRONMENT_NAME`, and
@@ -43,13 +44,23 @@ If a deploy fails, its logs say which variable or volume is missing.
 
 ## Selling
 
-1. In Stripe, create a product with a one-time US dollar price and copy its ID (`prod_...`, or the price's `price_...`).
-2. On the specimen's admin page, paste the ID and enter the price, then save. A Buy button appears.
+1. In the admin page, open **Shipping settings** and enter your ship from address and handling fee.
+2. In Stripe, create a product with a one-time US dollar price and copy its ID (`prod_...`, or the price's `price_...`).
+3. On the specimen's admin page, enter the price, Stripe ID, packed weight and box size. An Add to cart button appears.
 
 - With a product ID, buyers pay the price typed on the site. With a price ID, the two must match. A blank price is filled in from Stripe.
 - Each specimen is one of a kind. While someone is paying it is held for them for about 30 minutes, and it is marked Sold once paid. Uncheck Sold to sell it again.
-- Buyers pay by card and enter a US shipping address, which appears with the payment in Stripe.
-- No shipping cost or sales tax is added.
+- The payment in Stripe shows the buyer's address, the shipping service and box they paid for, and the packed weight.
+- No sales tax is added.
+
+### Shipping prices
+
+- Buyers enter a US address and choose from the three cheapest prices Shippo returns, with delivery times.
+- An order of several rocks (up to 10) ships in one box: weights are added, and the box is the smallest found that holds all of their boxes side by side or stacked.
+- The cheapest USPS flat rate box the packed order fits inside, up to 70 lbs, is priced as well.
+- The handling fee is added once per order to every price.
+- Prices are kept for an hour. Buyers' addresses are deleted from this site after a day and stay in Stripe.
+- Labels are not bought automatically. Buy them in Shippo.
 
 ## Good to know
 

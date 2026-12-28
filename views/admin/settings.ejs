@@ -1,0 +1,29 @@
+<%- include('../partials/head') %>
+<p class="crumb"><a href="/admin">Your specimens</a></p>
+<h1><%= title %></h1>
+<% if (notice) { %><p class="notice" role="status"><%= notice %></p><% } %>
+<% if (errors.length) { %>
+  <div class="alert" role="alert"><% errors.forEach((e) => { %><p><%= e %></p><% }) %></div>
+<% } %>
+<form method="post" action="/admin/settings">
+  <h2 class="form-title">Ship from address</h2>
+  <div class="fields">
+    <%- include('../partials/address', { address: values.from || {} }) %>
+    <div class="field">
+      <label for="phone">Phone (optional)</label>
+      <input id="phone" name="phone" type="tel" maxlength="30" autocomplete="tel" value="<%= values.from?.phone ?? '' %>" aria-describedby="phone-hint">
+      <small id="phone-hint">Sent to Shippo only. Some carriers ask for it.</small>
+    </div>
+  </div>
+  <h2 class="form-title">Handling fee</h2>
+  <div class="fields">
+    <div class="field">
+      <label for="handling">Amount (US dollars)</label>
+      <input id="handling" name="handling" inputmode="decimal" maxlength="8" autocomplete="off" aria-describedby="handling-hint"
+        value="<%= values.handlingText ?? (values.handlingCents / 100).toFixed(2) %>">
+      <small id="handling-hint">Added once per order to every shipping price a buyer sees.</small>
+    </div>
+  </div>
+  <button>Save settings</button>
+</form>
+<%- include('../partials/foot') %>

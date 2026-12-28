@@ -8,6 +8,13 @@ function stripeKey(key) {
   return '';
 }
 
+function shippoKey(key) {
+  if (!key) return '';
+  if (/^shippo_(live|test)_/.test(key)) return key;
+  console.error('SHIPPO_API_KEY is not a Shippo key (it should start with shippo_live_ or shippo_test_). Buying is off.');
+  return '';
+}
+
 /** Reads settings from environment variables, and refuses to start on a bad setup. */
 export function loadConfig(env = process.env) {
   const problems = [];
@@ -36,6 +43,7 @@ export function loadConfig(env = process.env) {
     databaseUrl: env.DATABASE_URL,
     contactEmail: /^[^\s@]+@[^\s@]+$/.test(env.CONTACT_EMAIL?.trim() || '') ? env.CONTACT_EMAIL.trim() : '',
     stripeSecretKey: stripeKey(env.STRIPE_SECRET_KEY?.trim()),
+    shippoApiKey: shippoKey(env.SHIPPO_API_KEY?.trim()),
     adminPassword: env.ADMIN_PASSWORD,
     sessionSecret: env.SESSION_SECRET,
     photoDir: path.resolve(env.RAILWAY_VOLUME_MOUNT_PATH || 'data', 'photos'),

@@ -6,12 +6,15 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import ejs from 'ejs';
 import express from 'express';
-import { ipKeyGenerator, rateLimit } from 'express-rate-limit';
 import helmet from 'helmet';
 import multer from 'multer';
 import { createAuth } from './auth.js';
+import { buyable, checkoutRoutes } from './checkout.js';
 import * as format from './format.js';
+import { isPacked } from './packing.js';
 import { photoStore } from './photos.js';
+import { parseSettings, settingsStore } from './settings.js';
+import { createShipping, STATES } from './shipping.js';
 import { createShop, ShopError } from './shop.js';
 import { COLORS, NAME_AND_PLACE, parseForm, specimenStore } from './specimens.js';
 
@@ -19,12 +22,14 @@ const ROOT = path.join(path.dirname(fileURLToPath(import.meta.url)), '..');
 const MAX_PHOTOS = 10;
 const MAX_PHOTO_MB = 25;
 
-export function createApp({ config, pool, stripeOptions }) {
+export function createApp({ config, pool, stripeOptions, shippoUrl }) {
   const app = express();
   const auth = createAuth(config);
   const specimens = specimenStore(pool);
   const photos = photoStore(config.photoDir);
   const shop = createShop({ pool, secretKey: config.stripeSecretKey, stripeOptions });
+  const shipping = createShipping({ apiKey: config.shippoApiKey, baseUrl: shippoUrl });
+  const settings = settingsStore(pool);
 
   app.set('trust proxy', config.onRailway ? 1 : false);
   app.set('views', path.join(ROOT, 'views'));
@@ -44,16 +49,16 @@ export function createApp({ config, pool, stripeOptions }) {
     asset,
     siteName: "R&M's Rocks and Minerals",
     contactEmail: config.contactEmail,
-    shopEnabled: shop.enabled, canBuy: shop.canBuy,
-    COLORS, MAX_PHOTOS, MAX_PHOTO_MB,
-    description: '', image: '', isAdmin: false,
+    shopEnabled: shop.enabled, isPacked,
+    COLORS, STATES, MAX_PHOTOS, MAX_PHOTO_MB,
+    description: '', image: '', isAdmin: false, cartCount: 0,
   });
 
   app.use(helmet({
     contentSecurityPolicy: {
       directives: {
         upgradeInsecureRequests: config.onRailway ? [] : null,
-        // The Buy button's form post is redirected to Stripe.
+        // The payment form post is redirected to Stripe.
         formAction: ["'self'", 'https://checkout.stripe.com'],
       },
     },
@@ -76,6 +81,13 @@ export function createApp({ config, pool, stripeOptions }) {
     res.locals.origin = `${req.protocol}://${req.host}`;
     next();
   });
+
+  app.use(async (req, res, next) => {
+    res.locals.settings = await settings.get();
+    res.locals.canBuy = buyable({ shop, shipping, settings: res.locals.settings });
+    next();
+  });
+  app.use(checkoutRoutes({ config, pool, auth, shop, shipping, specimens }));
 
   const parseId = (text) => (/^\d{1,9}$/.test(text) ? Number(text) : null);
 
@@ -109,12 +121,6 @@ export function createApp({ config, pool, stripeOptions }) {
     res.render('gallery', { title: 'Search the collection', filters, result, pageUrl: pager('/specimens', filters) });
   });
 
-  const PROBLEMS = {
-    held: 'Someone else is buying this piece right now. If they do not finish, it will be free again within about 30 minutes.',
-    unavailable: 'This piece cannot be bought online right now.',
-    error: 'The payment page could not be opened. Try again in a moment.',
-  };
-
   app.get('/specimens/:slug', async (req, res, next) => {
     const id = parseId(req.params.slug.split('-').at(-1));
     const specimen = id && await specimens.get(id);
@@ -124,70 +130,9 @@ export function createApp({ config, pool, stripeOptions }) {
     res.render('specimen', {
       title: specimen.name,
       specimen,
-      problem: PROBLEMS[req.query.problem] || '',
       description: specimen.description.replace(/\s+/g, ' ').slice(0, 200),
       image: specimen.cover_key ? format.photoUrl(specimen.cover_key, 'large') : '',
     });
-  });
-
-  // ---- Buying ----
-
-  const HOLD_COOKIE = 'rm_checkout';
-  const ownSession = (req) => (req.headers.cookie || '').match(/(?:^|;\s*)rm_checkout=(cs_\w{1,200})/)?.[1];
-  const buyLimiter = rateLimit({
-    windowMs: 15 * 60 * 1000,
-    limit: 20,
-    standardHeaders: true,
-    legacyHeaders: false,
-    keyGenerator: (req) => ipKeyGenerator((config.onRailway && req.get('x-real-ip')) || req.ip),
-    handler: (req, res) => res.status(429).render('message', {
-      title: 'Too many tries', text: 'Wait 15 minutes, then try again.',
-    }),
-  });
-
-  app.post('/buy/:id', auth.sameOriginOnly, buyLimiter, async (req, res, next) => {
-    const specimen = await specimens.get(parseId(req.params.id));
-    if (!specimen) return next();
-    const page = format.specimenPath(specimen);
-    let result;
-    try {
-      result = await shop.buy(specimen.id, {
-        ownSession: ownSession(req),
-        successUrl: `${res.locals.origin}/thank-you?session_id={CHECKOUT_SESSION_ID}`,
-        cancelUrl: `${res.locals.origin}/buy/${specimen.id}/cancel`,
-      });
-    } catch (err) {
-      console.error('Checkout could not be started:', err.message);
-      result = { problem: 'error' };
-    }
-    if (result?.session) {
-      res.cookie(HOLD_COOKIE, result.session.id, {
-        httpOnly: true, sameSite: 'lax', secure: req.secure, path: '/', maxAge: 60 * 60 * 1000,
-      });
-      return res.redirect(303, result.session.url);
-    }
-    // A sold piece needs no message: its page says so.
-    res.redirect(303, result?.problem === 'sold' ? page : `${page}?problem=${result?.problem}`);
-  });
-
-  /** Where Stripe's back link leads. Frees the piece at once if this visitor was holding it. */
-  app.get('/buy/:id/cancel', async (req, res, next) => {
-    const specimen = await specimens.get(parseId(req.params.id));
-    if (!specimen) return next();
-    const own = ownSession(req);
-    if (own) {
-      await shop.release(specimen.id, own)
-        .catch((err) => console.error('Checkout could not be cancelled:', err.message));
-    }
-    res.redirect(303, format.specimenPath(specimen));
-  });
-
-  app.get('/thank-you', async (req, res, next) => {
-    const id = text(req.query.session_id);
-    const order = /^cs_\w{1,200}$/.test(id) && await shop.completed(id);
-    if (!order) return next();
-    res.set({ 'Cache-Control': 'no-store', 'X-Robots-Tag': 'noindex' });
-    res.render('thank-you', { title: 'Thank you', order });
   });
 
   // ---- Admin ----
@@ -222,12 +167,31 @@ export function createApp({ config, pool, stripeOptions }) {
   admin.get('/', async (req, res) => {
     res.render('admin/list', {
       title: 'Admin', items: await specimens.all(), deleted: req.query.deleted === '1',
+      missing: [
+        !shop.enabled && 'Add STRIPE_SECRET_KEY in Railway.',
+        !shipping.enabled && 'Add SHIPPO_API_KEY in Railway.',
+        !res.locals.settings.from && 'Add your ship from address in Shipping settings.',
+      ].filter(Boolean),
     });
+  });
+
+  const showSettings = (res, values, { errors = [], notice = '', status = 200 } = {}) =>
+    res.status(status).render('admin/settings', { title: 'Shipping settings', values, errors, notice });
+  admin.get('/settings', (req, res) => {
+    showSettings(res, res.locals.settings, { notice: req.query.saved === '1' ? 'Saved.' : '' });
+  });
+  admin.post('/settings', express.urlencoded({ extended: false, limit: '10kb' }), async (req, res) => {
+    const { values, errors } = parseSettings(req.body);
+    if (errors.length) {
+      return showSettings(res, { ...values, handlingText: req.body?.handling }, { errors, status: 400 });
+    }
+    await settings.save(values);
+    res.redirect(303, '/admin/settings?saved=1');
   });
 
   const upload = multer({
     storage: multer.diskStorage({ destination: os.tmpdir() }),
-    limits: { files: MAX_PHOTOS, fileSize: MAX_PHOTO_MB * 1024 * 1024, fields: 40, fieldSize: 100 * 1024 },
+    limits: { files: MAX_PHOTOS, fileSize: MAX_PHOTO_MB * 1024 * 1024, fields: 50, fieldSize: 100 * 1024 },
   }).array('photos', MAX_PHOTOS);
 
   /** Runs the upload, turning "too big" and similar into a message for the form. */

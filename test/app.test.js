@@ -10,11 +10,13 @@ import { loadConfig } from '../src/config.js';
 import { createPool, prepareDatabase } from '../src/db.js';
 import { priceText, sizeText, specimenPath, weightText } from '../src/format.js';
 import { sizeFromText, weightFromText } from '../src/measure.js';
+import { combinedBoxes, packOrder } from '../src/packing.js';
+import { startFakeShippo } from './fake-shippo.js';
 import { startFakeStripe } from './fake-stripe.js';
 
 const PASSWORD = 'correct horse battery';
-const env = { DATABASE_URL: process.env.TEST_DATABASE_URL, ADMIN_PASSWORD: PASSWORD, SESSION_SECRET: 'x'.repeat(40), CONTACT_EMAIL: 'hello@example.com', STRIPE_SECRET_KEY: 'sk_test_x' };
-let stripe, settleSales, pool, server, base, dir, cookie;
+const env = { DATABASE_URL: process.env.TEST_DATABASE_URL, ADMIN_PASSWORD: PASSWORD, SESSION_SECRET: 'x'.repeat(40), CONTACT_EMAIL: 'hello@example.com', STRIPE_SECRET_KEY: 'sk_test_x', SHIPPO_API_KEY: 'shippo_test_x' };
+let shippo, stripe, settleSales, pool, server, base, dir, cookie;
 
 const send = (url, { headers = {}, ...options } = {}) =>
   fetch(base + url, { redirect: 'manual', ...options, headers: { origin: base, cookie: cookie || '', ...headers } });
@@ -37,7 +39,8 @@ before(async () => {
   const { count } = (await pool.query('SELECT count(*)::int FROM specimens')).rows[0];
   if (count) throw new Error('TEST_DATABASE_URL is not empty. Refusing to touch it.');
   stripe = await startFakeStripe();
-  const created = createApp({ config: { ...loadConfig(env), photoDir: dir }, pool, stripeOptions: stripe.options });
+  shippo = await startFakeShippo();
+  const created = createApp({ config: { ...loadConfig(env), photoDir: dir }, pool, stripeOptions: stripe.options, shippoUrl: shippo.url });
   const { app, prepare } = created;
   settleSales = created.settleSales;
   await prepare();
@@ -48,6 +51,7 @@ after(async () => {
   server?.close();
   server?.closeAllConnections();
   stripe?.close();
+  shippo?.close();
   await pool?.end();
   if (dir) await fs.rm(dir, { recursive: true, force: true });
 });
@@ -123,7 +127,7 @@ test('add, find, edit and delete a specimen with photos', async () => {
   assert.match(page, /Amethyst &lt;b&gt;/);
   assert.match(page, /3\.5 × 2 in/);
   assert.match(page, /2 lbs 4 oz/);
-  assert.doesNotMatch(page, /Buy now/);
+  assert.doesNotMatch(page, /Add to cart/);
   assert.equal((await send('/')).status, 200);
 
   const photoIds = (await pool.query('SELECT id FROM photos ORDER BY id')).rows.map((r) => r.id);
@@ -194,88 +198,204 @@ test('home page: search by name and place, color buttons, one featured specimen'
   await pool.query('DELETE FROM specimens');
 });
 
-test('selling: price, Stripe ID, one buyer at a time, sold', async () => {
+test('orders are packed into one box, and flat rate only when it fits', () => {
+  assert.deepEqual(combinedBoxes([[4, 6, 5]])[0], [6, 5, 4]);
+  assert.deepEqual(combinedBoxes(Array(4).fill([5, 5, 5]))[0], [10, 10, 5]);
+  const piece = (l, w, h, lbs, ozs) => ({ box_length_in: l, box_width_in: w, box_height_in: h, packed_lbs: lbs, packed_ozs: ozs });
+  const flat = (...pieces) => packOrder(pieces).flatRate?.template;
+  assert.equal(flat(piece(1.5, 5, 8, 1, null)), 'USPS_SmallFlatRateBox', 'turned to fit');
+  assert.equal(flat(piece(6, 6, 4, 1, null)), 'USPS_MediumFlatRateBox1');
+  assert.equal(flat(piece(13, 11, 3, 1, null)), 'USPS_MediumFlatRateBox2');
+  assert.equal(flat(piece(11.9, 11, 5, 1, null)), 'USPS_LargeFlatRateBox');
+  assert.equal(flat(piece(12, 12, 6, 1, null)), undefined, 'outside size of the large box');
+  assert.equal(flat(piece(6, 6, 4, 70, null)), 'USPS_MediumFlatRateBox1');
+  assert.equal(flat(piece(6, 6, 4, 70, 1)), undefined, 'over 70 lbs');
+  assert.equal(flat(piece(5, 5, 5, 1, null), piece(5, 5, 5, 1, null)), 'USPS_MediumFlatRateBox1');
+  assert.equal(packOrder([piece(5, 5, 5, 1, 12), piece(5, 5, 5, null, 6.5)]).ounces, 34.5);
+});
+
+test('selling: cart, shipping choice, one buyer at a time, sold', async () => {
   const save = (fields, id = '') => send(`/admin/specimens${id && `/${id}`}`, { method: 'POST', body: form({ name: 'Geode', ...fields }) });
   const row = async (id) => (await pool.query('SELECT * FROM specimens WHERE id = $1', [id])).rows[0];
-  const buy = async (id, buyer = '') => {
-    const res = await send(`/buy/${id}`, { method: 'POST', headers: { cookie: buyer } });
-    return { to: res.headers.get('location'), cookie: res.headers.get('set-cookie')?.split(';')[0] };
+  const post = (fields = {}) => ({ method: 'POST', body: new URLSearchParams(fields) });
+  const packed = { packed_lbs: '1', packed_ozs: '20', box_length_in: '6', box_width_in: '5', box_height_in: '4' };
+  const address = { name: 'Bo Buyer', street1: '1 Main St', street2: 'Apt 2', city: 'Austin', state: 'TX', zip: '78701' };
+
+  // A visitor with their own cookies.
+  const visitor = () => {
+    const jar = new Map();
+    const go = async (url, options = {}) => {
+      const res = await send(url, { ...options, headers: { cookie: [...jar].map((c) => c.join('=')).join('; ') } });
+      for (const line of res.headers.getSetCookie()) {
+        const [, name, value] = line.match(/^([^=]+)=([^;]*)/);
+        if (value) jar.set(name, value); else jar.delete(name);
+      }
+      return res;
+    };
+    const to = async (...args) => (await go(...args)).headers.get('location');
+    return {
+      jar, go, to,
+      choose: async (...ids) => {
+        for (const id of ids) await go(`/cart/add/${id}`, post());
+        return to('/cart/shipping', post(address));
+      },
+      pay: (option = '0') => to('/cart/pay', post({ option })),
+    };
   };
 
   for (const [fields, problem] of [
     [{ price: 'lots' }, /Price must be/], [{ price: '0.10' }, /Price must be/],
     [{ stripe_id: 'plink_1' }, /starts with prod_/], [{ stripe_id: 'price_nope' }, /does not have that ID/],
     [{ stripe_id: 'price_monthly' }, /one-time/], [{ stripe_id: 'price_good', price: '50' }, /\$45\.00/],
-    [{ length_in: 'big' }, /Length must be/],
+    [{ length_in: 'big' }, /Length must be/], [{ box_width_in: '-1' }, /Box width must be/],
   ]) {
     const res = await save(fields);
     assert.equal(res.status, 400);
     assert.match(await res.text(), problem);
   }
 
-  const id = (await save({ stripe_id: 'price_good' })).headers.get('location').match(/\d+/)[0];
+  const create = async (fields) => Number((await save(fields)).headers.get('location').match(/\d+/)[0]);
+  const id = await create({ stripe_id: 'price_good', ...packed });
+  const other = await create({ name: 'Agate', stripe_id: 'prod_good', price: '1,200.50', ...packed, packed_ozs: '' });
+  const unpacked = await create({ name: 'Loose', stripe_id: 'prod_good', price: '5' });
   assert.equal((await row(id)).price_cents, 4500, 'blank price comes from Stripe');
-  const page = await send(`/specimens/geode-${id}`);
-  assert.match(page.headers.get('content-security-policy'), /form-action 'self' https:\/\/checkout\.stripe\.com/);
-  assert.match(await page.text(), /\$45<[\s\S]*Buy now/);
+  assert.deepEqual([(await row(id)).packed_lbs, (await row(id)).packed_ozs], [2, 4]);
 
-  const crossSite = await send(`/buy/${id}`, { method: 'POST', headers: { origin: 'https://evil.example' } });
-  assert.equal(crossSite.status, 403);
+  // Nothing can be bought until there is an address to ship from.
+  const page = async (n, slug = 'geode') => (await send(`/specimens/${slug}-${n}`)).text();
+  assert.doesNotMatch(await page(id), /Add to cart/);
+  assert.match(await (await send('/admin')).text(), /Add your ship from address/);
+  assert.equal((await send('/admin/settings', { headers: { cookie: '' } })).headers.get('location'), '/admin/login');
+  assert.equal((await send('/admin/settings', post({ ...address, zip: '1' }))).status, 400);
+  assert.equal((await send('/admin/settings', post({ ...address, handling: '-3' }))).status, 400);
+  const shop = { ...address, name: 'R&M', street2: '', city: 'Denver', state: 'CO', zip: '80202', phone: '555-0100' };
+  assert.equal((await send('/admin/settings', post({ ...shop, handling: '$3.50' }))).status, 303);
+  assert.match(await (await send('/admin/settings')).text(), /value="3\.50"/);
+  assert.match(await page(id), /\$45<[\s\S]*Add to cart/);
+  assert.doesNotMatch(await page(unpacked, 'loose'), /Add to cart/);
+  assert.match((await send('/cart')).headers.get('content-security-policy'), /form-action 'self' https:\/\/checkout\.stripe\.com/);
+  assert.equal((await send(`/cart/add/${id}`, { ...post(), headers: { origin: 'https://evil.example' } })).status, 403);
 
-  // Two people press Buy at the same moment: one gets the checkout.
-  const both = await Promise.all([buy(id), buy(id)]);
-  const winner = both.find((b) => b.to.startsWith('https://checkout.stripe.com/'));
-  assert.match(both.find((b) => b !== winner).to, /problem=held/);
+  // Two rocks: one box, weights added up, three cheapest rates with the handling fee.
+  const ann = visitor();
+  await ann.go(`/cart/add/${id}`, post());
+  assert.equal((await ann.go('/cart/shipping', post({ ...address, zip: 'x' }))).status, 400);
+  assert.equal(shippo.requests.length, 0);
+  assert.equal(await ann.choose(other), '/cart/shipping');
+  assert.equal(shippo.requests.length, 2);
+  const [own, flat] = [shippo.requests.find((q) => !q.parcels[0].template), shippo.requests.find((q) => q.parcels[0].template)];
+  assert.deepEqual(own.parcels, [{ length: '8', width: '6', height: '5', distance_unit: 'in', weight: '52', mass_unit: 'oz' }]);
+  assert.deepEqual(flat.parcels, [{ template: 'USPS_MediumFlatRateBox1', weight: '52', mass_unit: 'oz' }]);
+  assert.equal(own.key, 'ShippoToken shippo_test_x');
+  assert.equal(own.url, '/shipments/');
+  assert.equal(own.async, false);
+  assert.equal(own.address_from.zip, '80202');
+  assert.deepEqual(own.address_to, { ...address, country: 'US' });
+  const choices = (await (await ann.go('/cart/shipping')).text()).replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ');
+  assert.match(choices, /USPS Ground Advantage Delivery in 2 to 5 days \$11\.55 Total \$1,257\.05 USPS Priority Mail Medium Flat Rate Box \(top loading\) About 2 days \$13\.90 .*?USPS Priority Mail About 2 days \$15\.60/);
+  assert.doesNotMatch(choices, /UPS Ground|Express|Odd/);
+
+  // The server adds the chosen price. A made-up option or price from the browser is ignored.
+  assert.match(await ann.pay('7'), /problem=expired/);
+  assert.match(await ann.to('/cart/pay', post({ option: '1', cents: '1' })), /^https:\/\/checkout\.stripe\.com\//);
   const request = stripe.created.at(-1);
   assert.equal(request['line_items[0][price]'], 'price_good');
-  assert.equal(request['shipping_address_collection[allowed_countries][0]'], 'US');
+  assert.equal(request['line_items[1][price_data][unit_amount]'], '120050');
+  assert.equal(request['line_items[1][price_data][product]'], 'prod_good');
+  assert.equal(request['line_items[2][price_data][unit_amount]'], '1390');
+  assert.match(request['line_items[2][price_data][product_data][name]'], /^Shipping and handling: USPS Priority Mail, .*Flat Rate Box/);
+  assert.equal(request['payment_intent_data[shipping][address][postal_code]'], '78701');
+  assert.equal(request['payment_intent_data[metadata][packed_weight]'], '3 lbs 4 ozs');
+  assert.equal(request['payment_intent_data[metadata][handling_fee]'], '3.50');
   assert.equal(request.success_url, `${base}/thank-you?session_id={CHECKOUT_SESSION_ID}`);
-  assert.equal((await buy(id, winner.cookie)).to, winner.to, 'the same buyer can continue');
 
-  // A stranger cannot cancel it; the buyer can, which frees the piece.
-  await send(`/buy/${id}/cancel`, { headers: { cookie: '' } });
-  assert.match((await buy(id)).to, /problem=held/);
-  await send(`/buy/${id}/cancel`, { headers: { cookie: winner.cookie } });
-  const second = await buy(id);
-  const session = second.cookie.split('=')[1];
+  // Someone else cannot buy a piece that is being paid for, or cancel that payment.
+  const bob = visitor();
+  assert.equal(await bob.choose(id), '/cart/shipping');
+  assert.match(await bob.pay(), /problem=held/);
+  await bob.go('/cart/cancel');
+  assert.match(await bob.pay(), /problem=held/);
+
+  // Trying again replaces the same buyer's payment page. Going back frees the pieces.
+  const first = ann.jar.get('rm_checkout');
+  assert.match(await ann.pay(), /^https:/);
+  assert.equal(stripe.sessions.get(first).status, 'expired');
+  await ann.go('/cart/cancel');
+  assert.equal((await row(other)).checkout_session, null);
+
+  // Two people pay at the same moment: one gets the checkout.
+  const both = await Promise.all([ann.pay(), bob.pay()]);
+  assert.equal(both.filter((u) => u.startsWith('https://')).length, 1);
+  assert.equal(both.filter((u) => /problem=held/.test(u)).length, 1);
+  await ann.go('/cart/cancel');
+  await bob.go('/cart/cancel');
+
+  // A price change after the shipping page was shown, or a changed cart, asks the buyer to look again.
+  await save({ name: 'Agate', stripe_id: 'prod_good', price: '900', ...packed }, other);
+  assert.match(await ann.pay(), /problem=expired/);
+  assert.equal(await ann.choose(id, other), '/cart/shipping');
+  await ann.go(`/cart/remove/${other}`, post());
+  assert.equal(await ann.to('/cart/shipping'), '/cart?problem=expired');
+
+  // Ann buys both and closes the browser. The regular check marks both sold.
+  await ann.choose(id, other);
+  await ann.pay();
+  const session = ann.jar.get('rm_checkout');
   assert.equal((await send(`/thank-you?session_id=${session}`)).status, 404, 'not paid yet');
-
-  // The buyer pays and closes the browser. The regular check marks it sold.
   stripe.sessions.get(session).status = 'complete';
   await settleSales();
-  assert.equal((await row(id)).sold, true);
-  assert.match(await (await send(`/thank-you?session_id=${session}`)).text(), /Geode/);
-  assert.doesNotMatch(await (await send(`/specimens/geode-${id}`)).text(), /Buy now/);
-  assert.doesNotMatch((await buy(id)).to, /stripe/);
+  assert.deepEqual([(await row(id)).sold, (await row(other)).sold], [true, true]);
+  assert.match(await (await ann.go(`/thank-you?session_id=${session}`)).text(), /Geode, Agate/);
+  assert.equal(ann.jar.size, 0, 'the cart is emptied');
+  assert.match(await (await bob.go('/cart')).text(), /taken out of your cart: Geode/);
+  assert.doesNotMatch(await page(id), /Add to cart/);
 
   // Saving a form opened before the sale must not relist it; unchecking Sold must.
-  await save({ stripe_id: 'price_good', price: '45' }, id);
+  const good = { stripe_id: 'price_good', price: '45', ...packed };
+  await save(good, id);
   assert.equal((await row(id)).sold, true);
-  await save({ stripe_id: 'price_good', price: '45', was_sold: '1' }, id);
+  await save({ ...good, was_sold: '1' }, id);
   assert.equal((await row(id)).sold, false);
   await send(`/thank-you?session_id=${session}`);
   assert.equal((await row(id)).sold, false, 'an old thank-you link does not mark it sold again');
 
-  // A product ID charges the price typed here, and a price change ends the open checkout.
-  await save({ stripe_id: 'prod_good', price: '1,200.50' }, id);
-  const third = await buy(id);
-  assert.equal(stripe.created.at(-1)['line_items[0][price_data][unit_amount]'], '120050');
-  assert.equal(stripe.created.at(-1)['line_items[0][price_data][product]'], 'prod_good');
-  await save({ stripe_id: 'prod_good', price: '900' }, id);
-  assert.equal(stripe.sessions.get(third.cookie.split('=')[1]).status, 'expired');
+  // Changing what is for sale ends the open checkout.
+  const cat = visitor();
+  await cat.choose(id);
+  await cat.pay();
+  await save({ ...good, stripe_id: 'prod_good', price: '900' }, id);
+  assert.equal(stripe.sessions.get(cat.jar.get('rm_checkout')).status, 'expired');
 
   // A price that no longer matches Stripe is never charged.
   await pool.query("UPDATE specimens SET stripe_id = 'price_good', price_cents = 9900 WHERE id = $1", [id]);
   const sessionsBefore = stripe.created.length;
-  assert.match((await buy(id)).to, /problem=unavailable/);
+  await cat.choose(id);
+  assert.match(await cat.pay(), /problem=unavailable/);
   assert.equal(stripe.created.length, sessionsBefore);
 
+  // Shippo being down or having no rates never lets an order through without shipping.
+  const dan = visitor();
+  await dan.choose(id);
+  dan.jar.delete('rm_quote');
+  shippo.none = true;
+  assert.match(await (await dan.go('/cart/shipping', post(address))).text(), /No carrier can take this order/);
+  Object.assign(shippo, { none: false, status: 500 });
+  assert.equal((await dan.go('/cart/shipping', post(address))).status, 502);
+  shippo.status = 201;
+  assert.match(await dan.pay(), /problem=expired/);
+
+  // Buyers' addresses are deleted after a day.
+  await pool.query("UPDATE quotes SET created_at = now() - interval '2 days'");
+  await settleSales();
+  assert.equal((await pool.query('SELECT FROM quotes')).rowCount, 0);
+
   // Older text sizes become inches; unclear ones stay as typed.
-  await pool.query("UPDATE specimens SET dimensions = '10 cm', weight = 'heavy' WHERE id = $1", [id]);
+  await pool.query("UPDATE specimens SET length_in = NULL, dimensions = '10 cm', weight = 'heavy' WHERE id = $1", [id]);
   await prepareDatabase(pool, 1);
   const converted = await row(id);
   assert.deepEqual([converted.length_in, converted.dimensions, converted.weight], [3.94, '', 'heavy']);
-  await send(`/admin/specimens/${id}/delete`, { method: 'POST' });
+  for (const n of [id, other, unpacked]) await send(`/admin/specimens/${n}/delete`, { method: 'POST' });
+  await pool.query('DELETE FROM settings');
 });
 
 test('odd addresses are 404s, not crashes', async () => {

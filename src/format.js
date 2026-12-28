@@ -14,11 +14,10 @@ export function weightText(s) {
   return parts.length ? parts.join(' ') : s.weight || '';
 }
 
-export const priceText = ({ price_cents: cents }) => (cents
-  ? (cents / 100).toLocaleString('en-US', {
-    style: 'currency', currency: 'USD', minimumFractionDigits: cents % 100 ? 2 : 0,
-  })
-  : '');
+export const money = (cents) => (cents / 100).toLocaleString('en-US', {
+  style: 'currency', currency: 'USD', minimumFractionDigits: cents % 100 ? 2 : 0,
+});
+export const priceText = ({ price_cents: cents }) => (cents ? money(cents) : '');
 
 export function specimenPath({ id, name }) {
   const slug = name.normalize('NFKD').replace(/[\u0300-\u036f]/g, '').toLowerCase()

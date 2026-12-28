@@ -1,0 +1,23 @@
+<%- include('partials/head') %>
+<h1>Your cart</h1>
+<% if (removed.length) { %><p class="notice" role="status">No longer for sale, so taken out of your cart: <%= removed.join(', ') %>.</p><% } %>
+<% if (errors.length) { %>
+  <div class="alert" role="alert"><% errors.forEach((e) => { %><p><%= e %></p><% }) %></div>
+<% } %>
+<% if (items.length) { %>
+  <div class="checkout">
+    <form method="post" action="/cart/shipping">
+      <h2 class="form-title">Where should it go?</h2>
+      <div class="fields"><%- include('partials/address') %></div>
+      <button>See shipping prices</button>
+      <small>US addresses only. You choose shipping before you pay.</small>
+    </form>
+    <section aria-labelledby="order-title">
+      <h2 class="form-title" id="order-title">Order</h2>
+      <%- include('partials/order', { removable: true }) %>
+    </section>
+  </div>
+<% } else { %>
+  <p class="empty">Your cart is empty. <a href="/#gallery">View the collection</a></p>
+<% } %>
+<%- include('partials/foot') %>

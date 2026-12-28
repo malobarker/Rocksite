@@ -1,0 +1,21 @@
+<% const field = (name, label, opts = {}) => { %>
+  <div class="field <%= opts.wide ? 'field-wide' : '' %>">
+    <label for="<%= name %>"><%= label %></label>
+    <input id="<%= name %>" name="<%= name %>" value="<%= address[name] ?? '' %>" maxlength="<%= opts.max || 100 %>"
+      autocomplete="<%= opts.auto %>" <%= opts.optional ? '' : 'required' %> <% if (opts.zip) { %>inputmode="numeric" pattern="[0-9]{5}(-[0-9]{4})?" title="5 digits, such as 85001"<% } %>>
+  </div>
+<% };
+field('name', 'Name', { wide: true, auto: 'name' });
+field('street1', 'Street address', { wide: true, auto: 'address-line1' });
+field('street2', 'Apartment or unit (optional)', { wide: true, auto: 'address-line2', optional: true });
+field('city', 'City', { auto: 'address-level2' }); %>
+<div class="boxes">
+  <div class="field">
+    <label for="state">State</label>
+    <select id="state" name="state" autocomplete="address-level1" required>
+      <option value="">Choose</option>
+      <% STATES.forEach((s) => { %><option <%= address.state === s ? 'selected' : '' %>><%= s %></option><% }) %>
+    </select>
+  </div>
+  <% field('zip', 'ZIP code', { max: 10, auto: 'postal-code', zip: true }); %>
+</div>

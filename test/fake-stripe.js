@@ -25,7 +25,7 @@ export async function startFakeStripe() {
       const form = Object.fromEntries(new URLSearchParams(body));
       const id = `cs_test_${created.push(form)}`;
       sessions.set(id, { id, status: 'open', url: `https://checkout.stripe.com/c/pay/${id}`,
-        metadata: { specimen_id: form['metadata[specimen_id]'], specimen: form['metadata[specimen]'] } });
+        metadata: { specimen: form['metadata[specimen]'] } });
       return reply(200, sessions.get(id));
     }
     const session = sessions.get(b);
