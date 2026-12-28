@@ -17,6 +17,9 @@ export function weightText(s) {
 export const money = (cents) => (cents / 100).toLocaleString('en-US', {
   style: 'currency', currency: 'USD', minimumFractionDigits: cents % 100 ? 2 : 0,
 });
+export const dateText = (date) => date.toLocaleDateString('en-US', {
+  month: 'long', day: 'numeric', year: 'numeric', timeZone: 'America/New_York',
+});
 export const priceText = ({ price_cents: cents }) => (cents ? money(cents) : '');
 
 export function specimenPath({ id, name }) {

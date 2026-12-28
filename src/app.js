@@ -8,10 +8,12 @@ import ejs from 'ejs';
 import express from 'express';
 import helmet from 'helmet';
 import multer from 'multer';
+import { createAlerts } from './alerts.js';
 import { createAuth } from './auth.js';
 import { checkoutRoutes, forSale } from './checkout.js';
 import * as format from './format.js';
 import { describeError } from './log.js';
+import { addressLines, orderStore } from './orders.js';
 import { isPacked } from './packing.js';
 import { photoStore } from './photos.js';
 import { parseSettings, settingsStore } from './settings.js';
@@ -24,12 +26,14 @@ const WEBHOOK_PATH = '/webhooks/stripe';
 const MAX_PHOTOS = 10;
 const MAX_PHOTO_MB = 25;
 
-export function createApp({ config, pool, stripeOptions, shippoUrl }) {
+export function createApp({ config, pool, stripeOptions, shippoUrl, resendUrl }) {
   const app = express();
   const auth = createAuth(config);
   const specimens = specimenStore(pool);
   const photos = photoStore(config.photoDir);
-  const shop = createShop({ pool, secretKey: config.stripeSecretKey, webhookSecret: config.stripeWebhookSecret, stripeOptions });
+  const orders = orderStore(pool);
+  const alerts = createAlerts({ orders, apiKey: config.resendApiKey, to: config.orderEmail, baseUrl: resendUrl });
+  const shop = createShop({ pool, orders, alerts, secretKey: config.stripeSecretKey, webhookSecret: config.stripeWebhookSecret, stripeOptions });
   const shipping = createShipping({ apiKey: config.shippoApiKey, baseUrl: shippoUrl });
   const settings = settingsStore(pool);
 
@@ -51,9 +55,9 @@ export function createApp({ config, pool, stripeOptions, shippoUrl }) {
     asset,
     siteName: "R&M's Rocks and Minerals",
     contactEmail: config.contactEmail,
-    isPacked, forSale, inCart: () => false,
+    isPacked, addressLines, forSale, inCart: () => false,
     COLORS, STATES, MAX_PHOTOS, MAX_PHOTO_MB,
-    description: '', image: '', isAdmin: false, cartCount: 0,
+    description: '', image: '', isAdmin: false, cartCount: 0, ordersToShip: 0,
   });
 
   app.use(helmet({
@@ -103,6 +107,7 @@ export function createApp({ config, pool, stripeOptions, shippoUrl }) {
 
   app.use(async (req, res, next) => {
     res.locals.settings = await settings.get();
+    if (res.locals.isAdmin) res.locals.ordersToShip = await orders.toShip();
     // What the owner still has to do before anyone can pay.
     res.locals.setupMissing = [
       !shop.enabled && 'Add STRIPE_SECRET_KEY in Railway.',
@@ -193,6 +198,16 @@ export function createApp({ config, pool, stripeOptions, shippoUrl }) {
       title: 'Admin', items: await specimens.all(), deleted: req.query.deleted === '1',
       webhookUrl: shop.webhookEnabled ? '' : res.locals.origin + WEBHOOK_PATH,
     });
+  });
+
+  admin.get('/orders', async (req, res) => {
+    res.render('admin/orders', { title: 'Orders', orders: await orders.all(), alertsEnabled: alerts.enabled });
+  });
+  admin.post('/orders/:orderId/shipped', express.urlencoded({ extended: false, limit: '5kb' }), async (req, res, next) => {
+    const id = parseId(req.params.orderId);
+    if (!id) return next();
+    await orders.setShipped(id, req.body?.shipped === '1');
+    res.redirect(303, '/admin/orders');
   });
 
   const showSettings = (res, values, { errors = [], notice = '', status = 200 } = {}) =>

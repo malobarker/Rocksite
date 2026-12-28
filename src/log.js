@@ -1,6 +1,6 @@
-/** Hides Stripe and Shippo keys, including ones Stripe has already partly masked. */
+/** Hides Stripe, Shippo and Resend keys, including ones Stripe has already partly masked. */
 const hideKeys = (text) => String(text)
-  .replace(/\b(?:sk|rk|pk|whsec|shippo)_[\w*.…-]+/g, '[key hidden]')
+  .replace(/\b(?:sk|rk|pk|re|whsec|shippo)_[\w*.…-]+/g, '[key hidden]')
   .replace(/\b(Bearer|ShippoToken)\s+\S+/gi, '$1 [key hidden]');
 
 /** An error as text for the logs: everything Stripe says about it, and never a key. */

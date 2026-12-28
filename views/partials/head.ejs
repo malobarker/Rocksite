@@ -23,6 +23,7 @@
         <% if (contactEmail) { %><a href="#contact">Contact</a><% } %>
         <a href="/cart">Cart<%= cartCount ? ` (${cartCount})` : '' %></a>
         <% if (isAdmin) { %>
+          <a href="/admin/orders">Orders<%= ordersToShip ? ` (${ordersToShip})` : '' %></a>
           <a href="/admin">Admin</a>
           <form method="post" action="/admin/logout"><button class="link">Sign out</button></form>
         <% } %>

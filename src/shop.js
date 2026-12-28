@@ -15,7 +15,7 @@ export const snapshot = (s) => ({
  * Sells specimens through Stripe Checkout. Each specimen is one of a kind, so it can be in
  * only one open checkout at a time, and a finished checkout marks everything in it sold.
  */
-export function createShop({ pool, secretKey, webhookSecret, stripeOptions = {} }) {
+export function createShop({ pool, orders, alerts, secretKey, webhookSecret, stripeOptions = {} }) {
   const stripe = secretKey
     ? new Stripe(secretKey, { timeout: 10_000, maxNetworkRetries: 1, ...stripeOptions })
     : null;
@@ -65,6 +65,35 @@ export function createShop({ pool, secretKey, webhookSecret, stripeOptions = {} 
       'UPDATE specimens SET sold = sold OR $2, checkout_session = NULL WHERE checkout_session = $1',
       [sessionId, session?.status === 'complete']);
     return false;
+  }
+
+  const isOurs = (session) => session.status === 'complete' && session.payment_status === 'paid'
+    && Boolean(session.metadata?.specimen);
+
+  /** Saves one paid checkout as an order and emails the owner. If it fails, the regular check retries. */
+  async function saveOrder(sessionId) {
+    try {
+      if (!(await orders.missing([sessionId])).length) return;
+      const session = await stripe.checkout.sessions.retrieve(sessionId, { expand: ['payment_intent'] });
+      if (isOurs(session)) await orders.save(session);
+    } catch (err) {
+      console.error('An order could not be saved yet:', describeError(err));
+    }
+    alerts.sendPending(); // not waited for, so a slow email never holds up the buyer
+  }
+
+  let lookBackDays = 30; // at startup, to pick up older orders
+  /** Saves any paid checkout that is not in the orders list yet. */
+  async function syncOrders() {
+    const paid = [];
+    const since = Math.floor(Date.now() / 1000) - lookBackDays * 24 * 60 * 60;
+    const list = stripe.checkout.sessions.list({
+      status: 'complete', created: { gte: since }, limit: 100, expand: ['data.payment_intent'],
+    });
+    for await (const session of list) if (isOurs(session)) paid.push(session);
+    const missing = await orders.missing(paid.map((s) => s.id));
+    for (const session of paid.reverse()) if (missing.includes(session.id)) await orders.save(session);
+    lookBackDays = 2;
   }
 
   const usd = (cents, product) => ({
@@ -154,8 +183,11 @@ export function createShop({ pool, secretKey, webhookSecret, stripeOptions = {} 
     webhook(rawBody, signature) {
       const { type, data: { object: session } } = stripe.webhooks.constructEvent(rawBody, signature, webhookSecret);
       if (type === 'checkout.session.completed' && session.payment_status === 'paid') {
-        return () => pool.query(
-          'UPDATE specimens SET sold = true, checkout_session = NULL WHERE checkout_session = $1', [session.id]);
+        return async () => {
+          await pool.query(
+            'UPDATE specimens SET sold = true, checkout_session = NULL WHERE checkout_session = $1', [session.id]);
+          if (session.metadata?.specimen) await saveOrder(session.id);
+        };
       }
       if (type === 'checkout.session.expired') {
         return () => pool.query(
@@ -188,6 +220,7 @@ export function createShop({ pool, secretKey, webhookSecret, stripeOptions = {} 
       }
       if (session.status !== 'complete' || !session.metadata?.specimen) return null;
       await oneAtATime((client) => settle(sessionId, client));
+      await saveOrder(sessionId);
       return { name: session.metadata.specimen };
     },
 
@@ -204,6 +237,12 @@ export function createShop({ pool, secretKey, webhookSecret, stripeOptions = {} 
           console.error(`Could not check the sale ${id}:`, describeError(err));
         }
       }
+      try {
+        await syncOrders();
+      } catch (err) {
+        console.error('Orders could not be read from Stripe:', describeError(err));
+      }
+      await alerts.sendPending();
     },
   };
   return shop;

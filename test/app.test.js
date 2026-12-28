@@ -12,12 +12,13 @@ import { createPool, prepareDatabase } from '../src/db.js';
 import { priceText, sizeText, specimenPath, weightText } from '../src/format.js';
 import { sizeFromText, weightFromText } from '../src/measure.js';
 import { combinedBoxes, packOrder } from '../src/packing.js';
+import { startFakeResend } from './fake-resend.js';
 import { startFakeShippo } from './fake-shippo.js';
 import { startFakeStripe } from './fake-stripe.js';
 
 const PASSWORD = 'correct horse battery';
-const env = { DATABASE_URL: process.env.TEST_DATABASE_URL, ADMIN_PASSWORD: PASSWORD, SESSION_SECRET: 'x'.repeat(40), CONTACT_EMAIL: 'hello@example.com', STRIPE_SECRET_KEY: 'sk_test_x', STRIPE_WEBHOOK_SECRET: 'whsec_test', SHIPPO_API_KEY: 'shippo_test_x' };
-let shippo, stripe, settleSales, pool, server, base, dir, cookie;
+const env = { DATABASE_URL: process.env.TEST_DATABASE_URL, ADMIN_PASSWORD: PASSWORD, SESSION_SECRET: 'x'.repeat(40), CONTACT_EMAIL: 'hello@example.com', STRIPE_SECRET_KEY: 'sk_test_x', STRIPE_WEBHOOK_SECRET: 'whsec_test', SHIPPO_API_KEY: 'shippo_test_x', RESEND_API_KEY: 're_test', ORDER_EMAIL: 'owner@example.com' };
+let resend, shippo, stripe, settleSales, pool, server, base, dir, cookie;
 
 const send = (url, { headers = {}, ...options } = {}) =>
   fetch(base + url, { redirect: 'manual', ...options, headers: { origin: base, cookie: cookie || '', ...headers } });
@@ -41,7 +42,8 @@ before(async () => {
   if (count) throw new Error('TEST_DATABASE_URL is not empty. Refusing to touch it.');
   stripe = await startFakeStripe();
   shippo = await startFakeShippo();
-  const created = createApp({ config: { ...loadConfig(env), photoDir: dir }, pool, stripeOptions: stripe.options, shippoUrl: shippo.url });
+  resend = await startFakeResend();
+  const created = createApp({ config: { ...loadConfig(env), photoDir: dir }, pool, stripeOptions: stripe.options, shippoUrl: shippo.url, resendUrl: resend.url });
   const { app, prepare } = created;
   settleSales = created.settleSales;
   await prepare();
@@ -53,6 +55,7 @@ after(async () => {
   server?.closeAllConnections();
   stripe?.close();
   shippo?.close();
+  resend?.close();
   await pool?.end();
   if (dir) await fs.rm(dir, { recursive: true, force: true });
 });
@@ -391,10 +394,44 @@ test('selling: cart, shipping choice, one buyer at a time, sold', async () => {
   assert.equal((await row(id)).sold, false);
   assert.match(await page(id), /Add to cart/);
   stripe.sessions.get(session).status = 'complete';
+  resend.refuse = true;
   assert.equal((await webhook('checkout.session.completed', paid)).status, 200);
   assert.equal((await webhook('checkout.session.completed', paid)).status, 200, 'sent twice');
   assert.deepEqual([(await row(id)).sold, (await row(other)).sold], [true, true]);
   assert.match(await (await ann.go(`/thank-you?session_id=${session}`)).text(), /Geode, Agate/);
+
+  // The owner sees where to ship it, once, however many times Stripe reports it.
+  await settleSales();
+  const plain = (html) => html.replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ');
+  const list = plain(await (await send('/admin/orders')).text());
+  assert.equal(list.match(/Order \d+ Test/g).length, 1);
+  assert.match(list, /Orders \(1\)/);
+  assert.match(list, /Ship to Bo Buyer 1 Main St Apt 2 Austin, TX 78701 bo@example\.com \+15555550100/);
+  assert.match(list, /Pack Geode Agate USPS Ground Advantage Box: .*? in Packed weight: /);
+  assert.match(list, /Includes shipping \$8\.05 and handling \$3\.50/);
+  assert.match(list, /email about this order was not sent\. Resend answered 403: You can only send/);
+  assert.equal((await ann.go('/admin/orders')).headers.get('location'), '/admin/login');
+  assert.doesNotMatch(await (await ann.go('/')).text(), /admin\/orders/);
+
+  // A failed email is sent at the next check, and only once.
+  resend.refuse = false;
+  await settleSales();
+  await settleSales();
+  assert.equal(resend.emails.length, 1);
+  const [email] = resend.emails;
+  assert.deepEqual([email.to, email.reply_to, email.auth], [['owner@example.com'], 'bo@example.com', 'Bearer re_test']);
+  assert.match(email.subject, /^TEST New order #\d+: Geode, Agate$/);
+  assert.match(email.text, /SHIP TO\nBo Buyer\n1 Main St\nApt 2\nAustin, TX 78701\nPhone/);
+  assert.ok(email.text.includes(`${base}/admin/orders`));
+
+  // An order from before this page existed is picked up from Stripe.
+  const { rows: [{ id: orderId }] } = await pool.query('DELETE FROM orders RETURNING id');
+  await settleSales();
+  const { rows: [again] } = await pool.query('SELECT * FROM orders');
+  assert.notEqual(again.id, orderId);
+  assert.equal(again.address.zip, '78701');
+  await send(`/admin/orders/${again.id}/shipped`, post({ shipped: '1' }));
+  assert.match(plain(await (await send('/admin/orders')).text()), /Shipped [A-Z][a-z]+ \d+, \d{4}/);
   assert.equal(ann.jar.size, 0, 'the cart is emptied');
   assert.match(await (await bob.go('/cart')).text(), /taken out of your cart: Geode/);
   assert.doesNotMatch(await page(id), /Add to cart/);
@@ -450,6 +487,7 @@ test('selling: cart, shipping choice, one buyer at a time, sold', async () => {
   assert.deepEqual([converted.length_in, converted.dimensions, converted.weight], [3.94, '', 'heavy']);
   for (const n of [id, other, unpacked, unpriced]) await send(`/admin/specimens/${n}/delete`, { method: 'POST' });
   await pool.query('DELETE FROM settings');
+  await pool.query('DELETE FROM orders');
 });
 
 test('odd addresses are 404s, not crashes', async () => {

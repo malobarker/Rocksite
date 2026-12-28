@@ -8,6 +8,10 @@ function shopKey(env, name, pattern, hint) {
   return '';
 }
 
+function email(value = '') {
+  return /^[^\s@]+@[^\s@]+$/.test(value.trim()) ? value.trim() : '';
+}
+
 /** Reads settings from environment variables, and refuses to start on a bad setup. */
 export function loadConfig(env = process.env) {
   const problems = [];
@@ -34,10 +38,12 @@ export function loadConfig(env = process.env) {
     onRailway,
     port: Number(env.PORT) || 3000,
     databaseUrl: env.DATABASE_URL,
-    contactEmail: /^[^\s@]+@[^\s@]+$/.test(env.CONTACT_EMAIL?.trim() || '') ? env.CONTACT_EMAIL.trim() : '',
+    contactEmail: email(env.CONTACT_EMAIL),
     stripeSecretKey: shopKey(env, 'STRIPE_SECRET_KEY', /^(sk|rk)_/, 'sk_ or rk_'),
     stripeWebhookSecret: shopKey(env, 'STRIPE_WEBHOOK_SECRET', /^whsec_/, 'whsec_'),
     shippoApiKey: shopKey(env, 'SHIPPO_API_KEY', /^shippo_(live|test)_/, 'shippo_live_ or shippo_test_'),
+    resendApiKey: shopKey(env, 'RESEND_API_KEY', /^re_/, 're_'),
+    orderEmail: email(env.ORDER_EMAIL),
     adminPassword: env.ADMIN_PASSWORD,
     sessionSecret: env.SESSION_SECRET,
     photoDir: path.resolve(env.RAILWAY_VOLUME_MOUNT_PATH || 'data', 'photos'),

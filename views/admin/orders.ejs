@@ -1,0 +1,41 @@
+<%- include('../partials/head') %>
+<p class="crumb"><a href="/admin">Your specimens</a></p>
+<h1>Orders</h1>
+<% if (!alertsEnabled) { %><div class="notice missing"><p>Email alerts are off. To get an email for each order, add RESEND_API_KEY and ORDER_EMAIL in Railway.</p></div><% } %>
+<% if (!orders.length) { %><p class="empty">No orders yet. Paid orders appear here with the address to ship to.</p><% } %>
+<% orders.forEach((order) => { const s = order.shipping; %>
+  <article class="order-card" aria-labelledby="order-<%= order.id %>">
+    <div class="section-head">
+      <h2 id="order-<%= order.id %>">Order <%= order.id %><% if (order.test) { %> <span class="tag">Test</span><% } %></h2>
+      <p><%= order.shipped_at ? `Shipped ${dateText(order.shipped_at)}` : 'To ship' %></p>
+    </div>
+    <div class="order-parts">
+      <div>
+        <h3>Ship to</h3>
+        <% if (order.address) { %><address><% addressLines(order.address).forEach((line) => { %><%= line %><br><% }) %></address>
+        <% } else { %><p>No address was found. Check the payment in Stripe.</p><% } %>
+        <p><% if (order.email) { %><a href="mailto:<%= order.email %>"><%= order.email %></a><br><% } %><%= order.phone %></p>
+      </div>
+      <div>
+        <h3>Pack</h3>
+        <ul>
+          <% order.items.forEach((item) => { %><li><a href="/admin/specimens/<%= item.id %>"><%= item.name %></a><%= item.catalog_no ? `, ${item.catalog_no}` : '' %></li><% }) %>
+          <% if (!order.items.length) { %><li><%= order.names %></li><% } %>
+        </ul>
+        <p><%= s.service %><% if (s.box) { %><br>Box: <%= s.box %><% } %><% if (s.weight) { %><br>Packed weight: <%= s.weight %><% } %></p>
+      </div>
+      <div>
+        <h3>Payment</h3>
+        <p>Paid <%= money(order.total_cents) %> on <%= dateText(order.created_at) %>
+          <% if (s.cost) { %><br>Includes shipping $<%= s.cost %><%= Number(s.handling) ? ` and handling $${s.handling}` : '' %><% } %></p>
+        <% if (order.payment_id) { %><p><a href="https://dashboard.stripe.com/<%= order.test ? 'test/' : '' %>payments/<%= order.payment_id %>">View in Stripe</a></p><% } %>
+      </div>
+    </div>
+    <% if (alertsEnabled && !order.announced_at && order.email_error) { %><p class="notice">The email about this order was not sent. <%= order.email_error %></p><% } %>
+    <form method="post" action="/admin/orders/<%= order.id %>/shipped">
+      <input type="hidden" name="shipped" value="<%= order.shipped_at ? '' : '1' %>">
+      <button class="<%= order.shipped_at ? 'button secondary' : '' %>"><%= order.shipped_at ? 'Move back to ship' : 'Mark as shipped' %></button>
+    </form>
+  </article>
+<% }) %>
+<%- include('../partials/foot') %>

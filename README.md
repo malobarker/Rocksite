@@ -20,6 +20,8 @@ These are optional. The shop needs the Stripe and Shippo keys before anything ca
 | `STRIPE_SECRET_KEY` | Takes payments. In Stripe, under Developers, API keys, copy the secret key. `sk_test_...` takes pretend payments, `sk_live_...` real ones. |
 | `STRIPE_WEBHOOK_SECRET` | Lets Stripe tell the site that a payment went through. See Selling, step 2. Starts with `whsec_`. |
 | `SHIPPO_API_KEY` | Gets shipping prices. In Shippo, under Settings, API, copy the token. `shippo_test_...` gives test prices, `shippo_live_...` real ones. |
+| `RESEND_API_KEY` | Sends you an email for each order. Sign up at resend.com with the address that should get the emails, then create an API key (`re_...`). |
+| `ORDER_EMAIL` | Where order emails go. Must be the address you signed up to Resend with. Never shown on the site. |
 | `CONTACT_EMAIL` | The address visitors should write to. Shown publicly in the footer. While it is not set, the contact section and menu link are hidden. |
 
 Railway sets these itself, so do not add them: `PORT`, `RAILWAY_ENVIRONMENT_NAME`, and
@@ -60,13 +62,20 @@ While signed in, you see what is still missing on each specimen's page.
 - The payment in Stripe shows the buyer's address, the shipping service and box they paid for, and the packed weight.
 - No sales tax is added.
 
+### Orders
+
+**Orders** in the admin menu lists each paid order with the address to ship to, what to pack, the shipping service the
+buyer paid for, their email and phone, and a Mark as shipped button. Orders are read from Stripe, so one placed before
+this page existed, up to 30 days back, appears too. Email alerts for orders under a week old are sent once both
+variables above are set.
+
 ### Shipping prices
 
 - Buyers enter a US address and choose from the three cheapest prices Shippo returns, with delivery times.
 - An order of several rocks (up to 10) ships in one box: weights are added, and the box is the smallest found that holds all of their boxes side by side or stacked.
 - The cheapest USPS flat rate box the packed order fits inside, up to 70 lbs, is priced as well.
 - The handling fee is added once per order to every price.
-- Prices are kept for an hour. Buyers' addresses are deleted from this site after a day and stay in Stripe.
+- Prices are kept for an hour. Addresses from buyers who did not pay are deleted after a day.
 - Labels are not bought automatically. Buy them in Shippo.
 
 ## Good to know

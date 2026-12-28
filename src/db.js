@@ -59,6 +59,25 @@ const SCHEMA = `
     ship_from       jsonb
   );
 
+  CREATE TABLE IF NOT EXISTS orders (
+    id            serial PRIMARY KEY,
+    session_id    text NOT NULL UNIQUE,
+    payment_id    text NOT NULL,
+    test          boolean NOT NULL,
+    created_at    timestamptz NOT NULL,
+    site          text NOT NULL,
+    email         text NOT NULL,
+    phone         text NOT NULL,
+    address       jsonb,
+    items         jsonb NOT NULL,
+    names         text NOT NULL,
+    shipping      jsonb NOT NULL,
+    total_cents   integer NOT NULL,
+    shipped_at    timestamptz,
+    announced_at  timestamptz,
+    email_error   text NOT NULL DEFAULT ''
+  );
+
   -- A buyer's address and the shipping prices they were shown. Deleted after a day.
   CREATE TABLE IF NOT EXISTS quotes (
     token       text PRIMARY KEY,
