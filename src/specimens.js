@@ -1,21 +1,20 @@
-export const PAGE_SIZE = 24;
+import { splitOunces } from './measure.js';
 
-export const MOHS = ['Talc', 'Gypsum', 'Calcite', 'Fluorite', 'Apatite',
-  'Orthoclase', 'Quartz', 'Topaz', 'Corundum', 'Diamond'];
+export const PAGE_SIZE = 24;
 
 /** The color tabs on the home page. */
 export const COLORS = ['Purple', 'Green', 'Blue', 'Pink', 'Gold', 'Clear'];
 
-export const CRYSTAL_SYSTEMS = ['Isometric (cubic)', 'Tetragonal', 'Orthorhombic', 'Hexagonal',
-  'Trigonal', 'Monoclinic', 'Triclinic', 'Amorphous'];
-
 // Text columns and their maximum lengths.
 const TEXT_FIELDS = {
-  name: 200, catalog_no: 50, classification: 200, formula: 200, color: 200, crystal_system: 100,
-  locality: 300, dimensions: 100, weight: 100, description: 10000,
+  name: 200, catalog_no: 50, color: 200, locality: 300, description: 10000,
 };
-const ALL_FIELDS = ['name', 'catalog_no', 'classification', 'formula', 'color', 'crystal_system',
-  'locality', 'description', 'kind', 'color_group'];
+// Number boxes, with the largest value each accepts.
+const NUMBER_FIELDS = {
+  length_in: ['Length', 1000], width_in: ['Width', 1000], height_in: ['Height', 1000],
+  weight_lbs: ['Pounds', 100000], weight_ozs: ['Ounces', 100000],
+};
+const ALL_FIELDS = ['name', 'catalog_no', 'color', 'locality', 'description', 'color_group'];
 export const NAME_AND_PLACE = ['name', 'locality'];
 
 const WITH_COVER = `
@@ -39,33 +38,44 @@ export function parseForm(body = {}) {
   }
   if (!values.name) errors.push('Enter a name.');
 
-  values.kind = body.kind;
-  if (!['mineral', 'rock'].includes(values.kind)) {
-    values.kind = 'mineral';
-    errors.push('Choose mineral or rock.');
-  }
-
   values.color_group = COLORS.includes(body.color_group) ? body.color_group : '';
 
-  for (const field of ['hardness_min', 'hardness_max']) {
+  for (const [field, [label, max]] of Object.entries(NUMBER_FIELDS)) {
     const raw = text(body[field]);
-    values[field] = raw === '' ? null : Number(raw);
-    if (values[field] !== null && !(values[field] >= 1 && values[field] <= 10)) {
-      errors.push('Hardness must be a number from 1 to 10.');
+    const number = Number(raw);
+    values[field] = number || null; // blank and 0 both mean "not given"
+    if (raw && !(number >= 0 && number <= max)) {
+      errors.push(`${label} must be a number, such as 2.5.`);
       values[field] = null;
     }
   }
-  values.hardness_min ??= values.hardness_max;
-  values.hardness_max ??= values.hardness_min;
-  if (values.hardness_min > values.hardness_max) {
-    [values.hardness_min, values.hardness_max] = [values.hardness_max, values.hardness_min];
+  if (values.weight_ozs >= 16) {
+    [values.weight_lbs, values.weight_ozs] = splitOunces((values.weight_lbs || 0) * 16 + values.weight_ozs);
+  }
+
+  const price = text(body.price).replace(/^\$\s*/, '').replace(/,(?=\d{3})/g, '');
+  values.price_cents = null;
+  if (price) {
+    const cents = /^\d{1,6}(\.\d{1,2})?$/.test(price) ? Math.round(Number(price) * 100) : 0;
+    if (cents >= 50) values.price_cents = cents;
+    else errors.push('Price must be an amount in dollars of at least 0.50, such as 45 or 45.00.');
+  }
+
+  values.stripe_id = text(body.stripe_id);
+  if (values.stripe_id && !/^(price|prod)_[A-Za-z0-9]{1,200}$/.test(values.stripe_id)) {
+    errors.push('A Stripe ID starts with prod_ or price_. Copy it from the product’s page in Stripe.');
   }
 
   values.featured = body.featured === 'on';
+  values.sold = body.sold === 'on';
+  // The specimen may sell while this form is open. Saving must not put it back on sale,
+  // so the box only counts if it differs from what the form showed.
+  values.soldChanged = values.sold !== (body.was_sold === '1');
   return { values, errors: [...new Set(errors)] };
 }
 
-const COLUMNS = [...Object.keys(TEXT_FIELDS), 'kind', 'color_group', 'hardness_min', 'hardness_max', 'featured'];
+const COLUMNS = [...Object.keys(TEXT_FIELDS), ...Object.keys(NUMBER_FIELDS),
+  'color_group', 'price_cents', 'stripe_id', 'featured'];
 
 export function specimenStore(pool) {
   // Only one specimen is featured at a time, so ticking the box always changes the home page.
@@ -74,7 +84,7 @@ export function specimenStore(pool) {
   const rows = async (sql, params) => (await pool.query(sql, params)).rows;
 
   return {
-    async search({ q = '', fields = ALL_FIELDS, kind = '', color = '', hardness = null, sort = 'newest', page = 1 }) {
+    async search({ q = '', fields = ALL_FIELDS, color = '', sort = 'newest', page = 1 }) {
       const where = [];
       const params = [];
       const bind = (v) => `$${params.push(v)}`;
@@ -84,12 +94,7 @@ export function specimenStore(pool) {
         const p = bind(`%${word.replace(/[\\%_]/g, '\\$&')}%`);
         where.push(`concat_ws(' ', ${fields.map((c) => `s.${c}`).join(', ')}) ILIKE ${p}`);
       }
-      if (kind) where.push(`s.kind = ${bind(kind)}`);
       if (color) where.push(`s.color_group = ${bind(color)}`);
-      if (hardness) {
-        const p = bind(hardness);
-        where.push(`s.hardness_min < ${p}::int + 1 AND s.hardness_max >= ${p}::int`);
-      }
       const filter = where.length ? `WHERE ${where.join(' AND ')}` : '';
 
       const [{ total }] = await rows(`SELECT count(*)::int AS total FROM specimens s ${filter}`, params);
@@ -124,6 +129,7 @@ export function specimenStore(pool) {
         `INSERT INTO specimens (${COLUMNS.join(', ')})
          VALUES (${COLUMNS.map((_, i) => `$${i + 1}`).join(', ')}) RETURNING id`,
         COLUMNS.map((c) => values[c]));
+      if (values.sold) await rows('UPDATE specimens SET sold = true WHERE id = $1', [row.id]);
       if (values.featured) await unfeatureOthers(row.id);
       return row.id;
     },
@@ -133,6 +139,14 @@ export function specimenStore(pool) {
         `UPDATE specimens SET ${COLUMNS.map((c, i) => `${c} = $${i + 2}`).join(', ')}, updated_at = now()
          WHERE id = $1`,
         [id, ...COLUMNS.map((c) => values[c])]);
+      if (values.soldChanged) {
+        await rows('UPDATE specimens SET sold = $2, checkout_session = NULL WHERE id = $1', [id, values.sold]);
+      }
+      // Old size and weight text gives way once the new boxes are filled in.
+      await rows(`UPDATE specimens SET
+          dimensions = CASE WHEN COALESCE(length_in, width_in, height_in) IS NULL THEN dimensions ELSE '' END,
+          weight = CASE WHEN COALESCE(weight_lbs, weight_ozs) IS NULL THEN weight ELSE '' END
+        WHERE id = $1`, [id]);
       if (values.featured) await unfeatureOthers(id);
     },
 

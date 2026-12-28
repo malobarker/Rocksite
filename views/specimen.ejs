@@ -1,12 +1,8 @@
 <%- include('partials/head') %>
 <% const facts = [
-  ['Type', specimen.kind === 'rock' ? 'Rock' : 'Mineral'],
-  ['Classification', specimen.classification],
   ['Color', specimen.color || specimen.color_group],
-  ['Hardness', hardnessText(specimen) && `${hardnessText(specimen)} (Mohs)`],
-  ['Crystal system', specimen.crystal_system],
-  ['Size', specimen.dimensions],
-  ['Weight', specimen.weight],
+  ['Size', sizeText(specimen)],
+  ['Weight', weightText(specimen)],
   ['Catalog number', specimen.catalog_no],
 ].filter(([, value]) => value); %>
 <p class="crumb"><a href="/#gallery">Back to the collection</a></p>
@@ -32,8 +28,12 @@
   </div>
   <div class="sheet">
     <h1><%= specimen.name %></h1>
-    <% if (specimen.formula) { %><p class="formula"><%- formulaHtml(specimen.formula) %></p><% } %>
     <% if (specimen.locality) { %><p class="locality"><%= specimen.locality %></p><% } %>
+    <% if (specimen.sold || specimen.price_cents) { %><p class="price"><%= specimen.sold ? 'Sold' : priceText(specimen) %></p><% } %>
+    <% if (problem) { %><p class="notice" role="alert"><%= problem %></p><% } %>
+    <% if (canBuy(specimen)) { %>
+      <form method="post" action="/buy/<%= specimen.id %>"><button class="buy">Buy now</button></form>
+    <% } %>
     <dl class="facts">
       <% facts.forEach(([label, value]) => { %><div><dt><%= label %></dt><dd><%= value %></dd></div><% }) %>
     </dl>

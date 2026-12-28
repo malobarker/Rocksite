@@ -9,8 +9,9 @@
     </div>
     <div class="card-title">
       <h3><%= item.name %></h3>
-      <% if (item.dimensions) { %><span><%= item.dimensions %></span><% } %>
+      <% if (item.sold || item.price_cents) { %><span><%= item.sold ? 'Sold' : priceText(item) %></span><% } %>
     </div>
   </a>
   <% if (item.locality) { %><p><%= item.locality %></p><% } %>
+  <% if (sizeText(item)) { %><p><%= sizeText(item) %></p><% } %>
 </li>

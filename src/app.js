@@ -6,22 +6,25 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import ejs from 'ejs';
 import express from 'express';
+import { ipKeyGenerator, rateLimit } from 'express-rate-limit';
 import helmet from 'helmet';
 import multer from 'multer';
 import { createAuth } from './auth.js';
 import * as format from './format.js';
 import { photoStore } from './photos.js';
-import { COLORS, CRYSTAL_SYSTEMS, MOHS, NAME_AND_PLACE, parseForm, specimenStore } from './specimens.js';
+import { createShop, ShopError } from './shop.js';
+import { COLORS, NAME_AND_PLACE, parseForm, specimenStore } from './specimens.js';
 
 const ROOT = path.join(path.dirname(fileURLToPath(import.meta.url)), '..');
 const MAX_PHOTOS = 10;
 const MAX_PHOTO_MB = 25;
 
-export function createApp({ config, pool }) {
+export function createApp({ config, pool, stripeOptions }) {
   const app = express();
   const auth = createAuth(config);
   const specimens = specimenStore(pool);
   const photos = photoStore(config.photoDir);
+  const shop = createShop({ pool, secretKey: config.stripeSecretKey, stripeOptions });
 
   app.set('trust proxy', config.onRailway ? 1 : false);
   app.set('views', path.join(ROOT, 'views'));
@@ -41,13 +44,18 @@ export function createApp({ config, pool }) {
     asset,
     siteName: "R&M's Rocks and Minerals",
     contactEmail: config.contactEmail,
-    COLORS, MOHS, CRYSTAL_SYSTEMS, MAX_PHOTOS, MAX_PHOTO_MB,
+    shopEnabled: shop.enabled, canBuy: shop.canBuy,
+    COLORS, MAX_PHOTOS, MAX_PHOTO_MB,
     description: '', image: '', isAdmin: false,
   });
 
   app.use(helmet({
     contentSecurityPolicy: {
-      directives: { upgradeInsecureRequests: config.onRailway ? [] : null },
+      directives: {
+        upgradeInsecureRequests: config.onRailway ? [] : null,
+        // The Buy button's form post is redirected to Stripe.
+        formAction: ["'self'", 'https://checkout.stripe.com'],
+      },
     },
     // Helmet's default (no-referrer) makes browsers send "Origin: null" on form posts.
     referrerPolicy: { policy: 'same-origin' },
@@ -92,17 +100,20 @@ export function createApp({ config, pool }) {
   });
 
   app.get('/specimens', async (req, res) => {
-    const hardness = Number(text(req.query.hardness));
     const filters = {
       q: text(req.query.q).slice(0, 200),
       color: colorFrom(req.query.color),
-      kind: ['mineral', 'rock'].includes(req.query.kind) ? req.query.kind : '',
-      hardness: Number.isInteger(hardness) && hardness >= 1 && hardness <= 10 ? hardness : null,
       sort: req.query.sort === 'name' ? 'name' : 'newest',
     };
     const result = await specimens.search({ ...filters, page: parseId(text(req.query.page)) || 1 });
     res.render('gallery', { title: 'Search the collection', filters, result, pageUrl: pager('/specimens', filters) });
   });
+
+  const PROBLEMS = {
+    held: 'Someone else is buying this piece right now. If they do not finish, it will be free again within about 30 minutes.',
+    unavailable: 'This piece cannot be bought online right now.',
+    error: 'The payment page could not be opened. Try again in a moment.',
+  };
 
   app.get('/specimens/:slug', async (req, res, next) => {
     const id = parseId(req.params.slug.split('-').at(-1));
@@ -113,9 +124,70 @@ export function createApp({ config, pool }) {
     res.render('specimen', {
       title: specimen.name,
       specimen,
+      problem: PROBLEMS[req.query.problem] || '',
       description: specimen.description.replace(/\s+/g, ' ').slice(0, 200),
       image: specimen.cover_key ? format.photoUrl(specimen.cover_key, 'large') : '',
     });
+  });
+
+  // ---- Buying ----
+
+  const HOLD_COOKIE = 'rm_checkout';
+  const ownSession = (req) => (req.headers.cookie || '').match(/(?:^|;\s*)rm_checkout=(cs_\w{1,200})/)?.[1];
+  const buyLimiter = rateLimit({
+    windowMs: 15 * 60 * 1000,
+    limit: 20,
+    standardHeaders: true,
+    legacyHeaders: false,
+    keyGenerator: (req) => ipKeyGenerator((config.onRailway && req.get('x-real-ip')) || req.ip),
+    handler: (req, res) => res.status(429).render('message', {
+      title: 'Too many tries', text: 'Wait 15 minutes, then try again.',
+    }),
+  });
+
+  app.post('/buy/:id', auth.sameOriginOnly, buyLimiter, async (req, res, next) => {
+    const specimen = await specimens.get(parseId(req.params.id));
+    if (!specimen) return next();
+    const page = format.specimenPath(specimen);
+    let result;
+    try {
+      result = await shop.buy(specimen.id, {
+        ownSession: ownSession(req),
+        successUrl: `${res.locals.origin}/thank-you?session_id={CHECKOUT_SESSION_ID}`,
+        cancelUrl: `${res.locals.origin}/buy/${specimen.id}/cancel`,
+      });
+    } catch (err) {
+      console.error('Checkout could not be started:', err.message);
+      result = { problem: 'error' };
+    }
+    if (result?.session) {
+      res.cookie(HOLD_COOKIE, result.session.id, {
+        httpOnly: true, sameSite: 'lax', secure: req.secure, path: '/', maxAge: 60 * 60 * 1000,
+      });
+      return res.redirect(303, result.session.url);
+    }
+    // A sold piece needs no message: its page says so.
+    res.redirect(303, result?.problem === 'sold' ? page : `${page}?problem=${result?.problem}`);
+  });
+
+  /** Where Stripe's back link leads. Frees the piece at once if this visitor was holding it. */
+  app.get('/buy/:id/cancel', async (req, res, next) => {
+    const specimen = await specimens.get(parseId(req.params.id));
+    if (!specimen) return next();
+    const own = ownSession(req);
+    if (own) {
+      await shop.release(specimen.id, own)
+        .catch((err) => console.error('Checkout could not be cancelled:', err.message));
+    }
+    res.redirect(303, format.specimenPath(specimen));
+  });
+
+  app.get('/thank-you', async (req, res, next) => {
+    const id = text(req.query.session_id);
+    const order = /^cs_\w{1,200}$/.test(id) && await shop.completed(id);
+    if (!order) return next();
+    res.set({ 'Cache-Control': 'no-store', 'X-Robots-Tag': 'noindex' });
+    res.render('thank-you', { title: 'Thank you', order });
   });
 
   // ---- Admin ----
@@ -203,15 +275,29 @@ export function createApp({ config, pool }) {
     const files = req.files || [];
     try {
       const { values, errors } = parseForm(req.body);
+      const wasSelling = existing && (existing.price_cents !== values.price_cents
+        || existing.stripe_id !== values.stripe_id || (values.soldChanged && values.sold));
+      const idIsNew = values.stripe_id && (!existing || existing.stripe_id !== values.stripe_id
+        || existing.price_cents !== values.price_cents);
+      if (!errors.length && !req.uploadError && idIsNew && shop.enabled) {
+        try {
+          values.price_cents = await shop.checkId(values.stripe_id, values.price_cents);
+        } catch (err) {
+          if (!(err instanceof ShopError)) throw err;
+          errors.push(err.message);
+        }
+      }
       // A failed upload stops reading the form, so the other fields may be missing too.
       const problems = req.uploadError ? [req.uploadError] : errors;
       if (problems.length) {
         if (files.length) problems.push('Your photos were not saved. Choose them again.');
         return showForm(res, {
-          specimen: { photos: [], ...existing, ...values }, errors: problems, status: 400,
+          specimen: { photos: [], ...existing, ...values, was_sold: req.body?.was_sold === '1' }, errors: problems, status: 400,
         });
       }
       const id = existing ? existing.id : await specimens.create(values);
+      // End a checkout that is open at the old price before changing what is for sale.
+      if (wasSelling) await shop.release(id);
       if (existing) await specimens.update(id, values);
 
       const failed = await savePhotos(id, files);
@@ -245,6 +331,7 @@ export function createApp({ config, pool }) {
   admin.post('/specimens/:id', receiveForm, (req, res) => submitForm(req, res, req.specimen));
 
   admin.post('/specimens/:id/delete', async (req, res) => {
+    await shop.release(req.specimen.id);
     await specimens.remove(req.specimen.id);
     await Promise.all(req.specimen.photos.map((p) => photos.remove(p.key)));
     res.redirect(303, '/admin?deleted=1');
@@ -277,5 +364,5 @@ export function createApp({ config, pool }) {
       : { title: 'Request not accepted', text: 'Go back, reload the page and try again.' });
   });
 
-  return { app, prepare: photos.prepare };
+  return { app, prepare: photos.prepare, settleSales: shop.settleAll };
 }

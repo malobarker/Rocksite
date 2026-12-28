@@ -13,10 +13,11 @@ Add these three to the **web service** (not the Postgres service) in Railway:
 | `ADMIN_PASSWORD` | The password you will sign in with. At least 12 characters. |
 | `SESSION_SECRET` | A long random string, at least 32 characters. Make one with `openssl rand -hex 32`. |
 
-One more is optional:
+Two more are optional:
 
 | Variable | Value |
 | --- | --- |
+| `STRIPE_SECRET_KEY` | Turns on the Buy buttons. In Stripe, under Developers, API keys, copy the secret key. `sk_test_...` takes pretend payments, `sk_live_...` real ones. |
 | `CONTACT_EMAIL` | The address visitors should write to. Shown publicly in the footer. While it is not set, the contact section and menu link are hidden. |
 
 Railway sets these itself, so do not add them: `PORT`, `RAILWAY_ENVIRONMENT_NAME`, and
@@ -39,6 +40,16 @@ Railway recognizes the Node app and runs `npm start`. There is no `railway.json`
 no longer accepts that file for new services. The database tables are created on startup.
 
 If a deploy fails, its logs say which variable or volume is missing.
+
+## Selling
+
+1. In Stripe, create a product with a one-time US dollar price and copy its ID (`prod_...`, or the price's `price_...`).
+2. On the specimen's admin page, paste the ID and enter the price, then save. A Buy button appears.
+
+- With a product ID, buyers pay the price typed on the site. With a price ID, the two must match. A blank price is filled in from Stripe.
+- Each specimen is one of a kind. While someone is paying it is held for them for about 30 minutes, and it is marked Sold once paid. Uncheck Sold to sell it again.
+- Buyers pay by card and enter a US shipping address, which appears with the payment in Stripe.
+- No shipping cost or sales tax is added.
 
 ## Good to know
 

@@ -1,0 +1,6 @@
+<%- include('partials/head') %>
+<h1>Thank you for your order</h1>
+<p>Your payment went through. <%= order.name %> will be sent to the address you gave at checkout.</p>
+<% if (contactEmail) { %><p>Questions? Email <a href="mailto:<%= contactEmail %>"><%= contactEmail %></a>.</p><% } %>
+<p><a href="/#gallery">Back to the collection</a></p>
+<%- include('partials/foot') %>

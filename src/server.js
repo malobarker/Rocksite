@@ -6,8 +6,13 @@ try {
   const config = loadConfig();
   const pool = createPool(config.databaseUrl);
   await prepareDatabase(pool);
-  const { app, prepare } = createApp({ config, pool });
+  const { app, prepare, settleSales } = createApp({ config, pool });
   await prepare();
+
+  // Catches sales whose buyer closed the browser before coming back to the site.
+  const checkSales = () => settleSales().catch((err) => console.error('Checking sales failed:', err.message));
+  checkSales();
+  setInterval(checkSales, 2 * 60 * 1000).unref();
 
   const server = app.listen(config.port, (err) => {
     if (err) throw err;

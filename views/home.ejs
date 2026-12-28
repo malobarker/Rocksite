@@ -29,16 +29,16 @@
     <%- include('partials/results', { filtered: filters.q || filters.color, noMatch: 'No specimens match. Clear the search or choose All.' }) %>
   </div>
   <p class="gallery-note"><span id="count" role="status"><%= result.total %> <%= result.total === 1 ? 'specimen' : 'specimens' %></span>
-    <a href="/specimens">Search by formula, hardness and more</a></p>
+    <a href="/specimens">More ways to search</a></p>
 </section>
 
 <% if (featured) {
   const facts = [
-    ['Formula', featured.formula && formulaHtml(featured.formula)],
-    ['Hardness', hardnessText(featured)],
-    ['Size', featured.dimensions && escapeHtml(featured.dimensions)],
-    ['Found in', featured.locality && escapeHtml(featured.locality)],
-  ].filter(([, html]) => html); %>
+    ['Price', featured.sold ? 'Sold' : priceText(featured)],
+    ['Size', sizeText(featured)],
+    ['Weight', weightText(featured)],
+    ['Found in', featured.locality],
+  ].filter(([, value]) => value); %>
   <section class="featured" id="featured">
     <div class="wrap">
       <a class="photo" href="<%= specimenPath(featured) %>" tabindex="-1">
@@ -50,8 +50,9 @@
         <h2><a href="<%= specimenPath(featured) %>"><%= featured.name %></a></h2>
         <% if (featured.description) { %><p><%= excerpt(featured.description, 320) %></p><% } %>
         <% if (facts.length) { %>
-          <dl class="facts"><% facts.forEach(([label, html]) => { %><div><dt><%= label %></dt><dd class="formula"><%- html %></dd></div><% }) %></dl>
+          <dl class="facts"><% facts.forEach(([label, value]) => { %><div><dt><%= label %></dt><dd><%= value %></dd></div><% }) %></dl>
         <% } %>
+        <a class="button" href="<%= specimenPath(featured) %>"><%= canBuy(featured) ? 'View and buy' : 'View this piece' %></a>
       </div>
     </div>
   </section>

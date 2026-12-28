@@ -3,30 +3,13 @@
 <form class="filters" action="/specimens" role="search">
   <div class="field field-wide">
     <label for="q">Search</label>
-    <input id="q" type="search" name="q" value="<%= filters.q %>" placeholder="Name, color, formula or locality">
+    <input id="q" type="search" name="q" value="<%= filters.q %>" placeholder="Name, color, place or description">
   </div>
   <div class="field">
     <label for="color">Color</label>
     <select id="color" name="color">
       <option value="">Any</option>
       <% COLORS.forEach((c) => { %><option <%= filters.color === c ? 'selected' : '' %>><%= c %></option><% }) %>
-    </select>
-  </div>
-  <div class="field">
-    <label for="kind">Type</label>
-    <select id="kind" name="kind">
-      <option value="">All</option>
-      <option value="mineral" <%= filters.kind === 'mineral' ? 'selected' : '' %>>Minerals</option>
-      <option value="rock" <%= filters.kind === 'rock' ? 'selected' : '' %>>Rocks</option>
-    </select>
-  </div>
-  <div class="field">
-    <label for="hardness">Hardness</label>
-    <select id="hardness" name="hardness">
-      <option value="">Any</option>
-      <% MOHS.forEach((name, i) => { %>
-        <option value="<%= i + 1 %>" <%= filters.hardness === i + 1 ? 'selected' : '' %>><%= i + 1 %> (<%= name.toLowerCase() %>)</option>
-      <% }) %>
     </select>
   </div>
   <div class="field">
@@ -39,7 +22,7 @@
   <button>Search</button>
 </form>
 
-<% const filtered = filters.q || filters.color || filters.kind || filters.hardness; %>
+<% const filtered = filters.q || filters.color; %>
 <p class="result-count" role="status">
   <%= result.total %> <%= result.total === 1 ? 'specimen' : 'specimens' %><%= filters.q ? ` matching “${filters.q}”` : '' %>
   <% if (filtered) { %><a href="/specimens">Clear search</a><% } %>

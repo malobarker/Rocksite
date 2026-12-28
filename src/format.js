@@ -1,11 +1,24 @@
-export const escapeHtml = (s) => s.replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
+const joined = (numbers) => numbers.filter((n) => n !== null);
 
-/** "SiO2" -> "SiO<sub>2</sub>". Leaves hydrate counts such as the 2 in "·2H2O" alone. */
-export const formulaHtml = (formula) =>
-  escapeHtml(formula).replace(/([A-Za-z)\]])(\d+(?:\.\d+)?)/g, '$1<sub>$2</sub>');
+/** "3.5 × 2 × 1.25 in", or the older free text if no inches were entered. */
+export function sizeText(s) {
+  const sizes = joined([s.length_in, s.width_in, s.height_in]);
+  return sizes.length ? `${sizes.join(' × ')} in` : s.dimensions || '';
+}
 
-export const hardnessText = ({ hardness_min: min, hardness_max: max }) =>
-  (min === null ? '' : min === max ? String(min) : `${min} to ${max}`);
+export function weightText(s) {
+  const parts = joined([
+    s.weight_lbs && `${s.weight_lbs} ${s.weight_lbs === 1 ? 'lb' : 'lbs'}`,
+    s.weight_ozs && `${s.weight_ozs} oz`,
+  ]);
+  return parts.length ? parts.join(' ') : s.weight || '';
+}
+
+export const priceText = ({ price_cents: cents }) => (cents
+  ? (cents / 100).toLocaleString('en-US', {
+    style: 'currency', currency: 'USD', minimumFractionDigits: cents % 100 ? 2 : 0,
+  })
+  : '');
 
 export function specimenPath({ id, name }) {
   const slug = name.normalize('NFKD').replace(/[\u0300-\u036f]/g, '').toLowerCase()

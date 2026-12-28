@@ -1,17 +1,12 @@
 import pg from 'pg';
+import { sizeFromText, weightFromText } from './measure.js';
 
 const SCHEMA = `
   CREATE TABLE IF NOT EXISTS specimens (
     id              integer GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
     name            text NOT NULL,
-    kind            text NOT NULL CHECK (kind IN ('mineral', 'rock')),
     catalog_no      text NOT NULL DEFAULT '',
-    classification  text NOT NULL DEFAULT '',
-    formula         text NOT NULL DEFAULT '',
     color           text NOT NULL DEFAULT '',
-    crystal_system  text NOT NULL DEFAULT '',
-    hardness_min    real,
-    hardness_max    real,
     locality        text NOT NULL DEFAULT '',
     dimensions      text NOT NULL DEFAULT '',
     weight          text NOT NULL DEFAULT '',
@@ -40,6 +35,28 @@ const SCHEMA = `
                  regexp_match(lower(color), '(purple|green|blue|pink|gold|clear|colorless)') AS m
           FROM specimens WHERE color_group IS NULL) found
     WHERE id = match_id AND m IS NOT NULL;
+
+  -- The old size and weight text columns stay for entries that could not be converted.
+  ALTER TABLE specimens
+    ADD COLUMN IF NOT EXISTS length_in double precision,
+    ADD COLUMN IF NOT EXISTS width_in double precision,
+    ADD COLUMN IF NOT EXISTS height_in double precision,
+    ADD COLUMN IF NOT EXISTS weight_lbs double precision,
+    ADD COLUMN IF NOT EXISTS weight_ozs double precision,
+    ADD COLUMN IF NOT EXISTS price_cents integer,
+    ADD COLUMN IF NOT EXISTS stripe_id text NOT NULL DEFAULT '',
+    ADD COLUMN IF NOT EXISTS sold boolean NOT NULL DEFAULT false,
+    ADD COLUMN IF NOT EXISTS checkout_session text;
+
+  -- Rock or mineral is no longer asked for. Older databases still have the column, and the
+  -- others that were removed from the site, so nothing already typed in is lost.
+  DO $$ BEGIN
+    IF EXISTS (SELECT FROM information_schema.columns
+               WHERE table_schema = current_schema() AND table_name = 'specimens'
+                 AND column_name = 'kind' AND is_nullable = 'NO') THEN
+      ALTER TABLE specimens ALTER COLUMN kind DROP NOT NULL;
+    END IF;
+  END $$;
 `;
 
 export function createPool(databaseUrl) {
@@ -49,11 +66,30 @@ export function createPool(databaseUrl) {
   return pool;
 }
 
+/** Moves old free-text sizes and weights into the inch, pound and ounce columns. */
+async function convertMeasurements(pool) {
+  const { rows } = await pool.query(
+    "SELECT id, dimensions, weight FROM specimens WHERE dimensions <> '' OR weight <> ''");
+  for (const row of rows) {
+    const size = sizeFromText(row.dimensions);
+    if (size) {
+      await pool.query(`UPDATE specimens SET length_in = $2, width_in = $3, height_in = $4, dimensions = ''
+        WHERE id = $1`, [row.id, ...size]);
+    }
+    const weight = weightFromText(row.weight);
+    if (weight) {
+      await pool.query(`UPDATE specimens SET weight_lbs = $2, weight_ozs = $3, weight = ''
+        WHERE id = $1`, [row.id, ...weight]);
+    }
+  }
+}
+
 /** Creates the tables if needed. Retries because the database may still be starting. */
 export async function prepareDatabase(pool, attempts = 10) {
   for (let i = 1; ; i++) {
     try {
       await pool.query(SCHEMA);
+      await convertMeasurements(pool);
       return;
     } catch (err) {
       if (i >= attempts) throw err;

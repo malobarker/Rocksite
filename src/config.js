@@ -1,5 +1,13 @@
 import path from 'node:path';
 
+/** The shop is optional, so a wrong key turns off buying instead of taking the site down. */
+function stripeKey(key) {
+  if (!key) return '';
+  if (/^(sk|rk)_/.test(key)) return key;
+  console.error('STRIPE_SECRET_KEY is not a secret key (it should start with sk_ or rk_). Buying is off.');
+  return '';
+}
+
 /** Reads settings from environment variables, and refuses to start on a bad setup. */
 export function loadConfig(env = process.env) {
   const problems = [];
@@ -27,6 +35,7 @@ export function loadConfig(env = process.env) {
     port: Number(env.PORT) || 3000,
     databaseUrl: env.DATABASE_URL,
     contactEmail: /^[^\s@]+@[^\s@]+$/.test(env.CONTACT_EMAIL?.trim() || '') ? env.CONTACT_EMAIL.trim() : '',
+    stripeSecretKey: stripeKey(env.STRIPE_SECRET_KEY?.trim()),
     adminPassword: env.ADMIN_PASSWORD,
     sessionSecret: env.SESSION_SECRET,
     photoDir: path.resolve(env.RAILWAY_VOLUME_MOUNT_PATH || 'data', 'photos'),

@@ -108,7 +108,7 @@ small { display: block; margin-top: 6px; color: var(--muted); font-size: 15px; }
 .featured h2 a { color: inherit; text-decoration: none; }
 .featured h2 a:hover { text-decoration: underline; text-decoration-thickness: 2px; }
 .featured p { margin: 16px 0 32px; max-width: 480px; font-size: 19px; white-space: pre-line; overflow-wrap: anywhere; }
-.featured .facts { --rule: #a9aaad; }
+.featured .facts { --rule: #a9aaad; margin-bottom: 24px; }
 
 .facts { margin: 0; }
 .facts div { display: grid; grid-template-columns: minmax(0, 130px) minmax(0, 1fr); gap: 12px; padding: 12px 0; border-top: 1px solid var(--rule, var(--line)); }
@@ -132,8 +132,8 @@ small { display: block; margin-top: 6px; color: var(--muted); font-size: 15px; }
 .thumbs img { width: 80px; height: 80px; object-fit: cover; }
 .sheet { overflow-wrap: anywhere; }
 .sheet h1 { margin-bottom: 12px; font-size: clamp(36px, 4.4vw, 52px); }
-.sheet > .formula { margin-bottom: 4px; font-size: 21px; }
-.formula sub { font-size: .72em; line-height: 0; }
+.price { margin-bottom: 20px; font-size: 28px; font-weight: 500; }
+.buy { min-width: 200px; margin-bottom: 4px; }
 .locality { color: var(--muted); font-size: 19px; }
 .sheet .facts { margin: 28px 0; }
 .description { max-width: 65ch; margin-bottom: 28px; white-space: pre-line; }
@@ -148,7 +148,9 @@ small { display: block; margin-top: 6px; color: var(--muted); font-size: 15px; }
 .fields { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 20px 24px; margin-bottom: 28px; max-width: 900px; }
 .fields .field-wide { grid-column: 1 / -1; }
 fieldset { min-width: 0; margin: 0; padding: 0; border: 0; }
-.range { display: flex; gap: 10px; align-items: center; }
+.boxes { display: flex; gap: 12px; }
+.boxes label { flex: 1 1 0; min-width: 0; margin: 0; color: var(--muted); font-weight: 400; }
+.boxes input { margin-top: 4px; }
 .check { display: flex; gap: 12px; align-items: center; margin: 0; padding: 14px; background: var(--tint); }
 .check input { flex: none; width: 22px; min-height: 22px; accent-color: var(--ink); }
 .notice, .alert { padding: 13px 16px; background: var(--tint); }

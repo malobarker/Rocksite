@@ -11,7 +11,8 @@
         <% if (item.cover_key) { %><img src="<%= photoUrl(item.cover_key, 'small') %>" alt="" loading="lazy"><% } else { %><span class="thumb-empty"></span><% } %>
         <div>
           <a class="admin-name" href="/admin/specimens/<%= item.id %>"><%= item.name %></a>
-          <p><%= [item.catalog_no, item.locality, item.featured ? 'Featured' : '', item.cover_key ? '' : 'No photo'].filter(Boolean).join(', ') %></p>
+          <p><%= [item.sold ? 'Sold' : priceText(item), item.catalog_no, item.locality, item.featured ? 'Featured' : '', item.cover_key ? '' : 'No photo',
+            !item.sold && !item.stripe_id ? 'No Stripe ID' : ''].filter(Boolean).join(', ') %></p>
         </div>
         <a href="<%= specimenPath(item) %>" aria-label="View <%= item.name %> on the site">View</a>
       </li>
