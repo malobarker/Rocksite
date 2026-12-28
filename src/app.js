@@ -11,6 +11,7 @@ import multer from 'multer';
 import { createAuth } from './auth.js';
 import { checkoutRoutes, forSale } from './checkout.js';
 import * as format from './format.js';
+import { describeError } from './log.js';
 import { isPacked } from './packing.js';
 import { photoStore } from './photos.js';
 import { parseSettings, settingsStore } from './settings.js';
@@ -330,7 +331,7 @@ export function createApp({ config, pool, stripeOptions, shippoUrl }) {
   });
   app.use((err, req, res, next) => {
     const status = res.statusCode >= 400 ? res.statusCode : err.status >= 400 && err.status < 500 ? err.status : 500;
-    if (status >= 500) console.error(err);
+    if (status >= 500) console.error(describeError(err));
     if (res.headersSent) return next(err);
     res.status(status).render('message', status === 500
       ? { title: 'Something went wrong', text: 'The page could not be loaded. Try again in a moment.' }

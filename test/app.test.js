@@ -316,6 +316,7 @@ test('selling: cart, shipping choice, one buyer at a time, sold', async () => {
   assert.match(await ann.pay('7'), /problem=expired/);
   assert.match(await ann.to('/cart/pay', post({ option: '1', cents: '1' })), /^https:\/\/checkout\.stripe\.com\//);
   const request = stripe.created.at(-1);
+  assert.equal(request['allowed_payment_method_types[0]'], 'card');
   assert.equal(request['line_items[0][price_data][product_data][name]'], 'Geode');
   assert.equal(request['line_items[0][price_data][product_data][images][0]'], `${base}/photos/${key}-small.webp`);
   assert.equal(request['line_items[0][price_data][unit_amount]'], '4500');
@@ -328,6 +329,19 @@ test('selling: cart, shipping choice, one buyer at a time, sold', async () => {
   assert.equal(request['payment_intent_data[metadata][packed_weight]'], '3 lbs 4 ozs');
   assert.equal(request['payment_intent_data[metadata][handling_fee]'], '3.50');
   assert.equal(request.success_url, `${base}/thank-you?session_id={CHECKOUT_SESSION_ID}`);
+
+  // If Stripe refuses, the log says why, without keys.
+  const logged = [];
+  const original = console.error;
+  console.error = (...args) => logged.push(args.join(' '));
+  stripe.error = { type: 'invalid_request_error', code: 'some_code', param: 'line_items', message: 'Full reason from Stripe. Key: sk_live_abc***123' };
+  const refused = await ann.pay();
+  stripe.error = null;
+  console.error = original;
+  assert.match(refused, /problem=error/);
+  assert.match(logged.join('\n'), /Full reason from Stripe\. Key: \[key hidden\] \(type=StripeInvalidRequestError, code=some_code, param=line_items, status=400/);
+  assert.doesNotMatch(logged.join('\n'), /sk_live|sk_test|123/);
+  assert.match(await ann.pay(), /^https:/, 'and trying again works');
 
   // Someone else cannot buy a piece that is being paid for, or cancel that payment.
   const bob = visitor();

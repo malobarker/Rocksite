@@ -1,6 +1,7 @@
 import { randomBytes } from 'node:crypto';
 import express from 'express';
 import { ipKeyGenerator, rateLimit } from 'express-rate-limit';
+import { describeError } from './log.js';
 import { isPacked } from './packing.js';
 import { parseAddress } from './shipping.js';
 import { snapshot } from './shop.js';
@@ -159,7 +160,7 @@ export function checkoutRoutes({ config, pool, auth, shop, shipping, specimens }
         origin: res.locals.origin,
       });
     } catch (err) {
-      console.error('Checkout could not be started:', err.message);
+      console.error('Checkout could not be started:', describeError(err));
       result = { problem: 'error' };
     }
     if (result.problem) return res.redirect(303, `/cart?problem=${result.problem}`);
@@ -171,7 +172,7 @@ export function checkoutRoutes({ config, pool, auth, shop, shipping, specimens }
   router.get('/cart/cancel', async (req, res) => {
     const own = readCookie(req, 'rm_checkout');
     if (own) {
-      await shop.cancel(own).catch((err) => console.error('Checkout could not be cancelled:', err.message));
+      await shop.cancel(own).catch((err) => console.error('Checkout could not be cancelled:', describeError(err)));
     }
     res.redirect(303, '/cart');
   });

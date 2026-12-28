@@ -1,5 +1,6 @@
 import Stripe from 'stripe';
 import { photoUrl } from './format.js';
+import { describeError } from './log.js';
 
 const HOLD_MINUTES = 31; // Stripe's minimum is 30
 const isMissing = (err) => err?.code === 'resource_missing';
@@ -98,7 +99,8 @@ export function createShop({ pool, secretKey, webhookSecret, stripeOptions = {} 
       if (specimens.some((s) => agreed.get(s.id) !== JSON.stringify(snapshot(s)))) return { problem: 'changed' };
 
       const { address: to, parcel } = quote;
-      const names = specimens.map((s) => s.name).join(', ').slice(0, 450);
+      // Stripe allows 500 characters. Array.from keeps an emoji from being cut in half.
+      const names = Array.from(specimens.map((s) => s.name).join(', ')).slice(0, 240).join('');
       const service = [option.name, option.box].filter(Boolean).join(', ');
       // Shown with the payment in Stripe: everything needed to pack and send the order.
       const metadata = {
@@ -113,7 +115,7 @@ export function createShop({ pool, secretKey, webhookSecret, stripeOptions = {} 
       };
       const session = await stripe.checkout.sessions.create({
         mode: 'payment',
-        payment_method_types: ['card'], // paid at once, so "complete" always means paid
+        allowed_payment_method_types: ['card'], // paid at once, so "complete" always means paid
         line_items: [
           ...specimens.map((s) => usd(s.price_cents, {
             name: s.name, ...(s.cover_key && { images: [origin + photoUrl(s.cover_key, 'small')] }),
@@ -199,7 +201,7 @@ export function createShop({ pool, secretKey, webhookSecret, stripeOptions = {} 
         try {
           await oneAtATime((client) => settle(id, client));
         } catch (err) {
-          console.error(`Could not check the sale ${id}:`, err.message);
+          console.error(`Could not check the sale ${id}:`, describeError(err));
         }
       }
     },
