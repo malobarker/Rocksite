@@ -52,7 +52,10 @@
         <% if (facts.length) { %>
           <dl class="facts"><% facts.forEach(([label, value]) => { %><div><dt><%= label %></dt><dd><%= value %></dd></div><% }) %></dl>
         <% } %>
-        <a class="button" href="<%= specimenPath(featured) %>"><%= canBuy(featured) ? 'View and buy' : 'View this piece' %></a>
+        <div class="actions">
+          <%- include('partials/buy', { item: featured }) %>
+          <a href="<%= specimenPath(featured) %>">View this piece</a>
+        </div>
       </div>
     </div>
   </section>

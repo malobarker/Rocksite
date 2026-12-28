@@ -30,9 +30,13 @@
     <h1><%= specimen.name %></h1>
     <% if (specimen.locality) { %><p class="locality"><%= specimen.locality %></p><% } %>
     <% if (specimen.sold || specimen.price_cents) { %><p class="price"><%= specimen.sold ? 'Sold' : priceText(specimen) %></p><% } %>
-    <% if (canBuy(specimen)) { %>
-      <form method="post" action="/cart/add/<%= specimen.id %>"><button class="buy">Add to cart</button></form>
-    <% } %>
+    <%- include('partials/buy', { item: specimen }) %>
+    <% if (isAdmin && !specimen.sold) {
+      const todo = [!specimen.price_cents && 'Add a price. The cart button shows once it has one.',
+        !isPacked(specimen) && 'Add its packed weight and box size.', ...setupMissing].filter(Boolean);
+      if (todo.length) { %>
+      <div class="notice missing"><p>Only you can see this. Before customers can pay for this rock:</p><ul><% todo.forEach((m) => { %><li><%= m %></li><% }) %></ul></div>
+    <% } } %>
     <dl class="facts">
       <% facts.forEach(([label, value]) => { %><div><dt><%= label %></dt><dd><%= value %></dd></div><% }) %>
     </dl>

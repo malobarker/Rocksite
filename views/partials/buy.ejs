@@ -1,0 +1,5 @@
+<% if (inCart(item)) { %>
+  <a class="button secondary" href="/cart">In your cart<span class="visually-hidden">: <%= item.name %></span></a>
+<% } else if (forSale(item)) { %>
+  <form method="post" action="/cart/add/<%= item.id %>"><button class="buy">Add to cart<span class="visually-hidden">: <%= item.name %></span></button></form>
+<% } %>

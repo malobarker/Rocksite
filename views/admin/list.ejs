@@ -4,7 +4,7 @@
   <div class="actions"><a href="/admin/settings">Shipping settings</a> <a class="button" href="/admin/specimens/new">Add a specimen</a></div>
 </div>
 <% if (deleted) { %><p class="notice" role="status">Specimen deleted.</p><% } %>
-<% if (missing.length) { %><div class="notice missing"><p>Buying is off until this is done:</p><ul><% missing.forEach((m) => { %><li><%= m %></li><% }) %></ul></div><% } %>
+<% if (setupMissing.length) { %><div class="notice missing"><p>Customers can fill a cart, but cannot pay until this is done:</p><ul><% setupMissing.forEach((m) => { %><li><%= m %></li><% }) %></ul></div><% } %>
 <% if (webhookUrl) { %><div class="notice missing"><p>Stripe cannot report payments yet. In Stripe, add a webhook with the address below, then add its signing secret in Railway as STRIPE_WEBHOOK_SECRET.</p><p><strong><%= webhookUrl %></strong></p></div><% } %>
 <% if (items.length) { %>
   <ul class="admin-list">

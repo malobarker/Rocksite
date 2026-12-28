@@ -18,6 +18,9 @@ const PROBLEMS = {
   error: 'The payment page could not be opened. Try again in a moment.',
 };
 
+/** Whether a piece can go in the cart. Paying also needs its box size and a finished shop setup. */
+export const forSale = (specimen) => Boolean(specimen.price_cents && !specimen.sold);
+
 /** Cart, address, shipping choice and payment. */
 export function checkoutRoutes({ config, pool, auth, shop, shipping, specimens }) {
   const router = express.Router();
@@ -45,7 +48,9 @@ export function checkoutRoutes({ config, pool, auth, shop, shipping, specimens }
     : res.clearCookie('rm_cart', { path: '/' }));
 
   router.use((req, res, next) => {
-    res.locals.cartCount = cartIds(req).length;
+    const ids = cartIds(req);
+    res.locals.cartCount = ids.length;
+    res.locals.inCart = (specimen) => ids.includes(specimen.id) && forSale(specimen);
     next();
   });
   router.use(['/cart', '/thank-you'], (req, res, next) => {
@@ -56,11 +61,17 @@ export function checkoutRoutes({ config, pool, auth, shop, shipping, specimens }
   async function loadCart(req, res) {
     const ids = cartIds(req);
     const found = await specimens.many(ids);
-    const items = ids.map((id) => found.find((s) => s.id === id)).filter((s) => s && res.locals.canBuy(s));
+    const items = ids.map((id) => found.find((s) => s.id === id)).filter((s) => s && forSale(s));
     const removed = found.filter((s) => !items.includes(s)).map((s) => s.name);
     if (items.length !== ids.length) saveCart(req, res, items.map((s) => s.id));
     res.locals.cartCount = items.length;
-    return { items, removed, subtotal: items.reduce((sum, s) => sum + s.price_cents, 0) };
+    return {
+      items,
+      removed,
+      open: !res.locals.setupMissing.length,
+      unpacked: items.filter((s) => !isPacked(s)).map((s) => s.name),
+      subtotal: items.reduce((sum, s) => sum + s.price_cents, 0),
+    };
   }
 
   /** The address and prices this visitor was last given, or null once they are out of date. */
@@ -93,7 +104,7 @@ export function checkoutRoutes({ config, pool, auth, shop, shipping, specimens }
 
   router.post('/cart/shipping', auth.sameOriginOnly, limiter(), form, async (req, res) => {
     const cart = await loadCart(req, res);
-    if (!cart.items.length || cart.removed.length) return showCart(res, cart, parseAddress(req.body));
+    if (!cart.items.length || cart.removed.length || !cart.open || cart.unpacked.length) return showCart(res, cart, parseAddress(req.body));
     const { address, errors } = parseAddress(req.body);
     if (errors.length) return showCart(res, cart, { address, errors, status: 400 });
 
@@ -178,7 +189,3 @@ export function checkoutRoutes({ config, pool, auth, shop, shipping, specimens }
 
   return router;
 }
-
-/** Whether a piece can go in the cart: priced, unsold and with a box to ship in. */
-export const buyable = ({ shop, shipping, settings }) => (specimen) => Boolean(
-  shipping.enabled && settings.from && isPacked(specimen) && shop.canSell(specimen));

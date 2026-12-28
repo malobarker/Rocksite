@@ -49,7 +49,10 @@ If a deploy fails, its logs say which variable or volume is missing.
 2. In Stripe, under Developers, Webhooks, add an endpoint for `https://YOUR-DOMAIN/webhooks/stripe` with the events
    `checkout.session.completed` and `checkout.session.expired`. Copy its signing secret into `STRIPE_WEBHOOK_SECRET`.
    Test and live mode each need their own endpoint and secret.
-3. On the specimen's admin page, enter the price, packed weight and box size. An Add to cart button appears.
+3. On the specimen's admin page, enter the price, packed weight and box size.
+
+Every unsold specimen with a price has an Add to cart button. Customers can pay once the steps above are done.
+While signed in, you see what is still missing on each specimen's page.
 
 - Nothing needs to be created in Stripe for each specimen. Its name, photo and price are sent from this site.
 - A specimen is marked Sold when Stripe's webhook confirms the payment. The site also asks Stripe every two minutes about open checkouts, in case a message is missed.

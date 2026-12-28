@@ -9,7 +9,7 @@ import express from 'express';
 import helmet from 'helmet';
 import multer from 'multer';
 import { createAuth } from './auth.js';
-import { buyable, checkoutRoutes } from './checkout.js';
+import { checkoutRoutes, forSale } from './checkout.js';
 import * as format from './format.js';
 import { isPacked } from './packing.js';
 import { photoStore } from './photos.js';
@@ -50,7 +50,7 @@ export function createApp({ config, pool, stripeOptions, shippoUrl }) {
     asset,
     siteName: "R&M's Rocks and Minerals",
     contactEmail: config.contactEmail,
-    isPacked,
+    isPacked, forSale, inCart: () => false,
     COLORS, STATES, MAX_PHOTOS, MAX_PHOTO_MB,
     description: '', image: '', isAdmin: false, cartCount: 0,
   });
@@ -102,7 +102,12 @@ export function createApp({ config, pool, stripeOptions, shippoUrl }) {
 
   app.use(async (req, res, next) => {
     res.locals.settings = await settings.get();
-    res.locals.canBuy = buyable({ shop, shipping, settings: res.locals.settings });
+    // What the owner still has to do before anyone can pay.
+    res.locals.setupMissing = [
+      !shop.enabled && 'Add STRIPE_SECRET_KEY in Railway.',
+      !shipping.enabled && 'Add SHIPPO_API_KEY in Railway.',
+      !res.locals.settings.from && 'Add your ship from address in Shipping settings.',
+    ].filter(Boolean);
     next();
   });
   app.use(checkoutRoutes({ config, pool, auth, shop, shipping, specimens }));
@@ -185,11 +190,6 @@ export function createApp({ config, pool, stripeOptions, shippoUrl }) {
   admin.get('/', async (req, res) => {
     res.render('admin/list', {
       title: 'Admin', items: await specimens.all(), deleted: req.query.deleted === '1',
-      missing: [
-        !shop.enabled && 'Add STRIPE_SECRET_KEY in Railway.',
-        !shipping.enabled && 'Add SHIPPO_API_KEY in Railway.',
-        !res.locals.settings.from && 'Add your ship from address in Shipping settings.',
-      ].filter(Boolean),
       webhookUrl: shop.webhookEnabled ? '' : res.locals.origin + WEBHOOK_PATH,
     });
   });

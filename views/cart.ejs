@@ -6,15 +6,29 @@
 <% } %>
 <% if (items.length) { %>
   <div class="checkout">
+    <% if (!open || unpacked.length) { %>
+      <div>
+        <% if (!open) { %>
+          <h2 class="form-title">Online payment is not open yet</h2>
+          <p><% if (contactEmail) { %>To buy these pieces now, email <a href="mailto:<%= contactEmail %>"><%= contactEmail %></a> with their names.<% } else { %>Your cart is saved on this device. Please come back soon.<% } %></p>
+        <% } else { %>
+          <h2 class="form-title">Some pieces cannot be shipped online yet</h2>
+          <p>Shipping is not ready for <%= unpacked.join(', ') %>. <%= items.length > unpacked.length ? 'To pay for the rest now, remove what is not ready.' : '' %>
+            <% if (contactEmail) { %>To buy, email <a href="mailto:<%= contactEmail %>"><%= contactEmail %></a>.<% } %></p>
+        <% } %>
+      </div>
+    <% } else { %>
     <form method="post" action="/cart/shipping">
       <h2 class="form-title">Where should it go?</h2>
       <div class="fields"><%- include('partials/address') %></div>
       <button>See shipping prices</button>
       <small>US addresses only. You choose shipping before you pay.</small>
     </form>
+    <% } %>
     <section aria-labelledby="order-title">
       <h2 class="form-title" id="order-title">Order</h2>
       <%- include('partials/order', { removable: true }) %>
+      <p><a href="/#gallery">Keep shopping</a></p>
     </section>
   </div>
 <% } else { %>

@@ -260,9 +260,17 @@ test('selling: cart, shipping choice, one buyer at a time, sold', async () => {
   const unpriced = await create({ name: 'Bare', ...packed });
   assert.deepEqual([(await row(id)).packed_lbs, (await row(id)).packed_ozs], [2, 4]);
 
-  // Nothing can be bought until there is an address to ship from.
+  // A priced rock can always go in the cart, but nobody can pay until the setup is done.
   const page = async (n, slug = 'geode') => (await send(`/specimens/${slug}-${n}`)).text();
-  assert.doesNotMatch(await page(id), /Add to cart/);
+  const early = visitor();
+  for (const url of ['/', '/specimens']) assert.match(await (await early.go(url)).text(), new RegExp(`action="/cart/add/${id}"`));
+  assert.match(await (await early.go(`/specimens/geode-${id}`)).text(), /Add to cart/);
+  assert.doesNotMatch(await (await early.go(`/specimens/geode-${id}`)).text(), /Only you can see this/);
+  assert.match(await page(unpacked, 'loose'), /Only you can see this[\s\S]*box size[\s\S]*ship from address/);
+  await early.go(`/cart/add/${id}`, post());
+  assert.match(await (await early.go('/cart')).text(), /Online payment is not open yet[\s\S]*hello@example\.com/);
+  assert.equal(await early.to('/cart/shipping', post(address)), null);
+  assert.match(await (await early.go('/')).text(), /In your cart/);
   assert.match(await (await send('/admin')).text(), /Add your ship from address/);
   assert.equal((await send('/admin/settings', { headers: { cookie: '' } })).headers.get('location'), '/admin/login');
   assert.equal((await send('/admin/settings', post({ ...address, zip: '1' }))).status, 400);
@@ -271,7 +279,12 @@ test('selling: cart, shipping choice, one buyer at a time, sold', async () => {
   assert.equal((await send('/admin/settings', post({ ...shop, handling: '$3.50' }))).status, 303);
   assert.match(await (await send('/admin/settings')).text(), /value="3\.50"/);
   assert.match(await page(id), /\$45<[\s\S]*Add to cart/);
-  assert.doesNotMatch(await page(unpacked, 'loose'), /Add to cart/);
+  assert.match(await page(unpacked, 'loose'), /Add to cart/);
+  await early.go(`/cart/add/${unpacked}`, post());
+  assert.match(await (await early.go('/cart')).text(), /Shipping is not ready for Loose/);
+  assert.equal(await early.to('/cart/shipping', post(address)), null);
+  await early.go(`/cart/remove/${unpacked}`, post());
+  assert.match(await (await early.go('/cart')).text(), /See shipping prices/);
   assert.doesNotMatch(await page(unpriced, 'bare'), /Add to cart/);
   assert.doesNotMatch(await (await send(`/admin/specimens/${id}`)).text(), /Stripe ID/);
   assert.match((await send('/cart')).headers.get('content-security-policy'), /form-action 'self' https:\/\/checkout\.stripe\.com/);
