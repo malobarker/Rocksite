@@ -1,6 +1,7 @@
 import Stripe from 'stripe';
 import { photoUrl } from './format.js';
 import { describeError } from './log.js';
+import { WITH_COVER } from './specimens.js';
 
 const HOLD_MINUTES = 31; // Stripe's minimum is 30
 const isMissing = (err) => err?.code === 'resource_missing';
@@ -112,9 +113,7 @@ export function createShop({ pool, orders, alerts, secretKey, webhookSecret, str
     buy: ({ quote, option, ownSession, origin }) => oneAtATime(async (client) => {
       const ids = quote.items.map((item) => item.id);
       const load = async () => (await client.query(
-        `SELECT s.*, (SELECT key FROM photos WHERE specimen_id = s.id
-           ORDER BY is_cover DESC, id LIMIT 1) AS cover_key
-         FROM specimens s WHERE id = ANY($1::int[]) ORDER BY id`, [ids])).rows;
+        `${WITH_COVER} WHERE s.id = ANY($1::int[]) ORDER BY s.id`, [ids])).rows;
 
       const sessions = new Set((await load()).map((s) => s.checkout_session).filter(Boolean));
       for (const id of sessions) {

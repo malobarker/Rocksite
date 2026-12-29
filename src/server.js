@@ -6,7 +6,7 @@ try {
   const config = loadConfig();
   const pool = createPool(config.databaseUrl);
   await prepareDatabase(pool);
-  const { app, prepare, settleSales } = createApp({ config, pool });
+  const { app, prepare, processVideos, settleSales } = createApp({ config, pool });
   await prepare();
 
   // Catches sales whose buyer closed the browser before coming back to the site.
@@ -14,10 +14,13 @@ try {
   checkSales();
   setInterval(checkSales, 2 * 60 * 1000).unref();
 
+  processVideos(); // finishes any video a restart interrupted
+
   const server = app.listen(config.port, (err) => {
     if (err) throw err;
-    console.log(`Listening on port ${config.port}. Photos are stored in ${config.photoDir}`);
+    console.log(`Listening on port ${config.port}. Photos are stored in ${config.photoDir}, videos in ${config.videoDir}`);
   });
+  server.requestTimeout = 15 * 60 * 1000; // a large video on a slow connection takes a while
   process.on('SIGTERM', () => {
     server.close(() => pool.end().then(() => process.exit(0)));
     setTimeout(() => process.exit(0), 8000).unref();

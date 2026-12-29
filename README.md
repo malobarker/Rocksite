@@ -1,7 +1,7 @@
 # R&M's Rocks and Minerals
 
 Home page, searchable specimen gallery, a page for each specimen, and a password-protected
-admin page at `/admin`. Node (Express) and Postgres, with photos stored on a Railway volume.
+admin page at `/admin`. Node (Express) and Postgres, with photos and videos stored on a Railway volume.
 
 ## Variables
 
@@ -84,7 +84,10 @@ variables above are set.
 - The home page search looks at name and place. The color tabs use the Color field in the admin form.
 - One specimen is featured at a time. If none is ticked, the most recently saved one is shown.
 - iPhone HEIC files cannot be read. Export them as JPEG first.
-- Turn on backups for both the volume and the database: photos live in one, specimen details in the other.
+- Videos up to 300 MB and 5 minutes are converted to MP4, at most 1280 px on the long side, with location data removed.
+  That happens in the background and can take a few minutes. The converter (ffmpeg) is installed with the site.
+- Videos use far more space than photos. Watch the volume's size in Railway.
+- Turn on backups for both the volume and the database: photos and videos live in one, specimen details in the other.
 - Changing `ADMIN_PASSWORD` or `SESSION_SECRET` signs everyone out. A sign-in lasts 7 days.
 
 ## Run it on your computer

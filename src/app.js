@@ -19,18 +19,22 @@ import { photoStore } from './photos.js';
 import { parseSettings, settingsStore } from './settings.js';
 import { createShipping, STATES } from './shipping.js';
 import { createShop } from './shop.js';
+import { videoStore } from './videos.js';
 import { COLORS, NAME_AND_PLACE, parseForm, specimenStore } from './specimens.js';
 
 const ROOT = path.join(path.dirname(fileURLToPath(import.meta.url)), '..');
 const WEBHOOK_PATH = '/webhooks/stripe';
 const MAX_PHOTOS = 10;
 const MAX_PHOTO_MB = 25;
+const MAX_VIDEOS = 3;
+const MAX_VIDEO_MB = 300;
 
 export function createApp({ config, pool, stripeOptions, shippoUrl, resendUrl }) {
   const app = express();
   const auth = createAuth(config);
   const specimens = specimenStore(pool);
   const photos = photoStore(config.photoDir);
+  const videos = videoStore({ dir: config.videoDir, pool, photos });
   const orders = orderStore(pool);
   const alerts = createAlerts({ orders, apiKey: config.resendApiKey, to: config.orderEmail, baseUrl: resendUrl });
   const shop = createShop({ pool, orders, alerts, secretKey: config.stripeSecretKey, webhookSecret: config.stripeWebhookSecret, stripeOptions });
@@ -56,7 +60,7 @@ export function createApp({ config, pool, stripeOptions, shippoUrl, resendUrl })
     siteName: "R&M's Rocks and Minerals",
     contactEmail: config.contactEmail,
     isPacked, addressLines, forSale, inCart: () => false,
-    COLORS, STATES, MAX_PHOTOS, MAX_PHOTO_MB,
+    COLORS, STATES, MAX_PHOTOS, MAX_PHOTO_MB, MAX_VIDEOS, MAX_VIDEO_MB,
     description: '', image: '', isAdmin: false, cartCount: 0, ordersToShip: 0,
   });
 
@@ -95,6 +99,7 @@ export function createApp({ config, pool, stripeOptions, shippoUrl, resendUrl })
   });
 
   app.use('/photos', express.static(config.photoDir, { immutable: true, maxAge: '1y', index: false }));
+  app.use('/videos', express.static(config.videoDir, { immutable: true, maxAge: '1y', index: false }));
   app.use('/fonts', express.static(
     path.join(ROOT, 'node_modules/@fontsource-variable/hanken-grotesk/files'), { maxAge: '30d', index: false }));
   app.use(express.static(path.join(ROOT, 'public'), { maxAge: config.onRailway ? '1h' : 0 }));
@@ -226,17 +231,20 @@ export function createApp({ config, pool, stripeOptions, shippoUrl, resendUrl })
 
   const upload = multer({
     storage: multer.diskStorage({ destination: os.tmpdir() }),
-    limits: { files: MAX_PHOTOS, fileSize: MAX_PHOTO_MB * 1024 * 1024, fields: 50, fieldSize: 100 * 1024 },
-  }).array('photos', MAX_PHOTOS);
+    limits: { files: MAX_PHOTOS + MAX_VIDEOS, fileSize: MAX_VIDEO_MB * 1024 * 1024, fields: 50, fieldSize: 100 * 1024 },
+  }).fields([{ name: 'photos', maxCount: MAX_PHOTOS }, { name: 'videos', maxCount: MAX_VIDEOS }]);
+
+  const TOO_MANY = `Upload at most ${MAX_PHOTOS} photos and ${MAX_VIDEOS} videos at a time.`;
+  const fileName = (file) => Buffer.from(file.originalname, 'latin1').toString('utf8');
 
   /** Runs the upload, turning "too big" and similar into a message for the form. */
   const receiveForm = (req, res, next) => upload(req, res, (err) => {
     if (err && !(err instanceof multer.MulterError)) return next(err);
     if (err) {
       req.uploadError = {
-        LIMIT_FILE_SIZE: `A photo is larger than ${MAX_PHOTO_MB} MB. Choose a smaller one.`,
-        LIMIT_FILE_COUNT: `Upload at most ${MAX_PHOTOS} photos at a time.`,
-        LIMIT_UNEXPECTED_FILE: `Upload at most ${MAX_PHOTOS} photos at a time.`,
+        LIMIT_FILE_SIZE: `A file is too large. Photos can be up to ${MAX_PHOTO_MB} MB and videos up to ${MAX_VIDEO_MB} MB.`,
+        LIMIT_FILE_COUNT: TOO_MANY,
+        LIMIT_UNEXPECTED_FILE: TOO_MANY,
       }[err.code] || 'The upload failed. Try again.';
     }
     next();
@@ -251,7 +259,7 @@ export function createApp({ config, pool, stripeOptions, shippoUrl, resendUrl })
         saved = await photos.save(file.path);
       } catch (err) {
         console.error('Photo could not be processed:', err.message);
-        failed.push(Buffer.from(file.originalname, 'latin1').toString('utf8'));
+        failed.push(fileName(file));
         continue;
       }
       try {
@@ -271,17 +279,20 @@ export function createApp({ config, pool, stripeOptions, shippoUrl, resendUrl })
 
   /** Shared by "add" and "edit": existing is null when adding. */
   async function submitForm(req, res, existing) {
-    const files = req.files || [];
+    const { photos: photoFiles = [], videos: videoFiles = [] } = req.files || {};
+    const files = [...photoFiles, ...videoFiles];
     try {
       const { values, errors } = parseForm(req.body);
       const wasSelling = existing && (existing.price_cents !== values.price_cents
         || (values.soldChanged && values.sold));
+      const bigPhoto = photoFiles.find((f) => f.size > MAX_PHOTO_MB * 1024 * 1024);
+      if (bigPhoto) errors.push(`${fileName(bigPhoto)} is larger than ${MAX_PHOTO_MB} MB. Choose a smaller one.`);
       // A failed upload stops reading the form, so the other fields may be missing too.
       const problems = req.uploadError ? [req.uploadError] : errors;
       if (problems.length) {
-        if (files.length) problems.push('Your photos were not saved. Choose them again.');
+        if (files.length) problems.push('Your photos and videos were not saved. Choose them again.');
         return showForm(res, {
-          specimen: { photos: [], ...existing, ...values, was_sold: req.body?.was_sold === '1' }, errors: problems, status: 400,
+          specimen: { photos: [], videos: [], ...existing, ...values, was_sold: req.body?.was_sold === '1' }, errors: problems, status: 400,
         });
       }
       const id = existing ? existing.id : await specimens.create(values);
@@ -289,7 +300,9 @@ export function createApp({ config, pool, stripeOptions, shippoUrl, resendUrl })
       if (wasSelling) await shop.release(id);
       if (existing) await specimens.update(id, values);
 
-      const failed = await savePhotos(id, files);
+      for (const file of videoFiles) await videos.add(id, { path: file.path, name: fileName(file) });
+      if (videoFiles.length) videos.processAll(); // not waited for: it can take minutes
+      const failed = await savePhotos(id, photoFiles);
       if (failed.length) {
         return showForm(res, {
           specimen: await specimens.get(id),
@@ -305,7 +318,7 @@ export function createApp({ config, pool, stripeOptions, shippoUrl, resendUrl })
   }
 
   admin.get('/specimens/new', (req, res) => {
-    showForm(res, { specimen: { ...parseForm().values, photos: [] } });
+    showForm(res, { specimen: { ...parseForm().values, photos: [], videos: [] } });
   });
   admin.post('/specimens', receiveForm, (req, res) => submitForm(req, res, null));
 
@@ -322,7 +335,9 @@ export function createApp({ config, pool, stripeOptions, shippoUrl, resendUrl })
   admin.post('/specimens/:id/delete', async (req, res) => {
     await shop.release(req.specimen.id);
     await specimens.remove(req.specimen.id);
-    await Promise.all(req.specimen.photos.map((p) => photos.remove(p.key)));
+    await Promise.all([
+      ...req.specimen.photos.map((p) => photos.remove(p.key)), ...req.specimen.videos.map((v) => videos.removeFiles(v)),
+    ]);
     res.redirect(303, '/admin?deleted=1');
   });
   admin.post('/specimens/:id/photos/:photoId/cover', async (req, res) => {
@@ -335,6 +350,12 @@ export function createApp({ config, pool, stripeOptions, shippoUrl, resendUrl })
     const removed = photoId && await specimens.removePhoto(req.specimen.id, photoId);
     if (removed) await photos.remove(removed.key);
     res.redirect(303, `/admin/specimens/${req.specimen.id}#photos`);
+  });
+
+  admin.post('/specimens/:id/videos/:videoId/delete', async (req, res) => {
+    const videoId = parseId(req.params.videoId);
+    if (videoId) await videos.remove(req.specimen.id, videoId);
+    res.redirect(303, `/admin/specimens/${req.specimen.id}#videos`);
   });
 
   // ---- Errors ----
@@ -353,5 +374,10 @@ export function createApp({ config, pool, stripeOptions, shippoUrl, resendUrl })
       : { title: 'Request not accepted', text: 'Go back, reload the page and try again.' });
   });
 
-  return { app, prepare: photos.prepare, settleSales: shop.settleAll };
+  return {
+    app,
+    prepare: () => Promise.all([photos.prepare(), videos.prepare()]),
+    processVideos: videos.processAll,
+    settleSales: shop.settleAll,
+  };
 }

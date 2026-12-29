@@ -1,9 +1,11 @@
 // Runs against a throwaway database: TEST_DATABASE_URL=postgres://... npm test
 import assert from 'node:assert/strict';
+import { spawnSync } from 'node:child_process';
 import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import { after, before, test } from 'node:test';
+import ffmpegPath from 'ffmpeg-static';
 import sharp from 'sharp';
 import Stripe from 'stripe';
 import { createApp } from '../src/app.js';
@@ -18,7 +20,7 @@ import { startFakeStripe } from './fake-stripe.js';
 
 const PASSWORD = 'correct horse battery';
 const env = { DATABASE_URL: process.env.TEST_DATABASE_URL, ADMIN_PASSWORD: PASSWORD, SESSION_SECRET: 'x'.repeat(40), CONTACT_EMAIL: 'hello@example.com', STRIPE_SECRET_KEY: 'sk_test_x', STRIPE_WEBHOOK_SECRET: 'whsec_test', SHIPPO_API_KEY: 'shippo_test_x', RESEND_API_KEY: 're_test', ORDER_EMAIL: 'owner@example.com' };
-let resend, shippo, stripe, settleSales, pool, server, base, dir, cookie;
+let processVideos, videoRoot, resend, shippo, stripe, settleSales, pool, server, base, dir, cookie;
 
 const send = (url, { headers = {}, ...options } = {}) =>
   fetch(base + url, { redirect: 'manual', ...options, headers: { origin: base, cookie: cookie || '', ...headers } });
@@ -35,6 +37,7 @@ const photo = () => sharp({ create: { width: 900, height: 600, channels: 3, back
 before(async () => {
   if (!env.DATABASE_URL) throw new Error('Set TEST_DATABASE_URL to an empty test database.');
   dir = await fs.mkdtemp(path.join(os.tmpdir(), 'rm-test-'));
+  videoRoot = await fs.mkdtemp(path.join(os.tmpdir(), 'rm-test-'));
   pool = createPool(env.DATABASE_URL);
   await prepareDatabase(pool, 1);
   await prepareDatabase(pool, 1); // starting twice must be harmless
@@ -43,9 +46,9 @@ before(async () => {
   stripe = await startFakeStripe();
   shippo = await startFakeShippo();
   resend = await startFakeResend();
-  const created = createApp({ config: { ...loadConfig(env), photoDir: dir }, pool, stripeOptions: stripe.options, shippoUrl: shippo.url, resendUrl: resend.url });
+  const created = createApp({ config: { ...loadConfig(env), photoDir: dir, videoDir: path.join(videoRoot, 'videos') }, pool, stripeOptions: stripe.options, shippoUrl: shippo.url, resendUrl: resend.url });
   const { app, prepare } = created;
-  settleSales = created.settleSales;
+  ({ settleSales, processVideos } = created);
   await prepare();
   await new Promise((r) => { server = app.listen(0, r); });
   base = `http://127.0.0.1:${server.address().port}`;
@@ -58,6 +61,7 @@ after(async () => {
   resend?.close();
   await pool?.end();
   if (dir) await fs.rm(dir, { recursive: true, force: true });
+  if (videoRoot) await fs.rm(videoRoot, { recursive: true, force: true });
 });
 
 test('config refuses unsafe setups', () => {
@@ -160,6 +164,54 @@ test('add, find, edit and delete a specimen with photos', async () => {
   assert.equal((await send(`/admin/specimens/${id}/delete`, { method: 'POST' })).status, 303);
   assert.deepEqual(await fs.readdir(dir), []);
   assert.equal((await send(`/specimens/amethyst-${id}`)).status, 404);
+});
+
+test('videos: converted, private location removed, deleted', async () => {
+  const work = await fs.mkdtemp(path.join(os.tmpdir(), 'rm-clip-'));
+  const run = (...args) => spawnSync(ffmpegPath, ['-hide_banner', '-y', ...args], { encoding: 'utf8' }).stderr;
+  // Like an iPhone: HEVC in HDR, in a MOV, with sound and a position.
+  const clip = path.join(work, 'clip.mov');
+  run('-f', 'lavfi', '-i', 'testsrc2=size=1920x1080:rate=30:duration=1', '-f', 'lavfi', '-i', 'sine=duration=1',
+    '-vf', 'setparams=color_primaries=bt2020:color_trc=arib-std-b67:colorspace=bt2020nc', '-c:v', 'libx265', '-preset', 'ultrafast', '-pix_fmt', 'yuv420p10le',
+    '-color_primaries', 'bt2020', '-color_trc', 'arib-std-b67', '-colorspace', 'bt2020nc',
+    '-movflags', 'use_metadata_tags', '-metadata', 'com.apple.quicktime.location.ISO6709=+40.0150-105.2705/', clip);
+  assert.match(run('-i', clip), /40\.0150[\s\S]*hevc[^\n]*arib-std-b67/);
+
+  const body = form({ name: 'Moving opal' });
+  body.append('videos', new Blob([await fs.readFile(clip)]), 'clip.mov');
+  body.append('videos', new Blob(['not a video']), 'notes.mov');
+  const saved = await send('/admin/specimens', { method: 'POST', body });
+  assert.equal(saved.status, 303);
+  const id = saved.headers.get('location').match(/\d+/)[0];
+  await processVideos();
+
+  const { rows } = await pool.query('SELECT * FROM videos ORDER BY id');
+  assert.deepEqual(rows.map((v) => [v.name, v.status]), [['clip.mov', 'ready'], ['notes.mov', 'failed']]);
+  assert.deepEqual([rows[0].width, rows[0].height], [1280, 720]);
+  assert.deepEqual(await fs.readdir(path.join(videoRoot, 'videos-incoming')), [], 'originals are not kept');
+
+  const url = `/videos/${rows[0].key}.mp4`;
+  const part = await send(url, { headers: { range: 'bytes=0-99', cookie: '' } });
+  assert.deepEqual([part.status, part.headers.get('content-type')], [206, 'video/mp4'], 'iPhones need parts of the file');
+  const result = path.join(work, 'result.mp4');
+  await fs.writeFile(result, Buffer.from(await (await send(url)).arrayBuffer()));
+  const info = run('-i', result);
+  assert.match(info, /h264[^\n]*yuv420p\([^\n]*bt709/);
+  assert.match(info, /Audio: aac/);
+  assert.doesNotMatch(info, /location|40\.0150/);
+  assert.equal((await fs.readFile(result)).includes('40.0150'), false);
+
+  const page = await (await send(`/specimens/moving-opal-${id}`, { headers: { cookie: '' } })).text();
+  assert.equal(page.match(/<video/g).length, 1);
+  assert.ok(page.includes(url));
+  assert.doesNotMatch(page, /No photo yet/);
+  assert.ok((await (await send('/')).text()).includes(`/photos/${rows[0].poster_key}-small.webp`), 'a still stands in for a photo');
+  assert.match(await (await send(`/admin/specimens/${id}`)).text(), /could not be read/);
+
+  await send(`/admin/specimens/${id}/videos/${rows[1].id}/delete`, { method: 'POST' });
+  await send(`/admin/specimens/${id}/delete`, { method: 'POST' });
+  assert.deepEqual([await fs.readdir(path.join(videoRoot, 'videos')), await fs.readdir(dir)], [[], []]);
+  await fs.rm(work, { recursive: true });
 });
 
 test('home page: search by name and place, color buttons, one featured specimen', async () => {

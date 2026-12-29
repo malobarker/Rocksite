@@ -69,12 +69,19 @@
     </label>
     <div class="field field-wide">
       <label for="photos-input">Add photos</label>
-      <input id="photos-input" type="file" name="photos" multiple accept="image/jpeg,image/png,image/webp,image/avif,image/tiff" aria-describedby="photos-hint">
+      <input id="photos-input" data-max-mb="<%= MAX_PHOTO_MB %>" type="file" name="photos" multiple accept="image/jpeg,image/png,image/webp,image/avif,image/tiff" aria-describedby="photos-hint">
       <small id="photos-hint">Up to <%= MAX_PHOTOS %> at a time, <%= MAX_PHOTO_MB %> MB each. Location data stored in the photo is removed.</small>
+    </div>
+    <div class="field field-wide">
+      <label for="videos-input">Add videos</label>
+      <input id="videos-input" data-max-mb="<%= MAX_VIDEO_MB %>" type="file" name="videos" multiple accept="video/*,.mov,.mkv" aria-describedby="videos-hint">
+      <small id="videos-hint">Up to <%= MAX_VIDEOS %> at a time, <%= MAX_VIDEO_MB %> MB and 5 minutes each, sound included. Location data stored in the video is removed.</small>
     </div>
   </div>
   <button><%= specimen.id ? 'Save changes' : 'Add specimen' %></button>
+  <p id="upload-status" role="status"></p>
 </form>
+<script src="<%= asset('admin.js') %>" defer></script>
 
 <% if (specimen.id) { %>
   <section class="section" id="photos">
@@ -98,9 +105,32 @@
       </ul>
     <% } else { %><p>No photos yet. Add some with the form above.</p><% } %>
   </section>
+  <% if (specimen.videos.length) { %>
+    <section class="section" id="videos">
+      <h2>Videos</h2>
+      <ul class="photo-list">
+        <% specimen.videos.forEach((video) => { %>
+          <li>
+            <% if (video.status === 'ready') { %>
+              <video controls playsinline preload="none" poster="<%= photoUrl(video.poster_key, 'small') %>" src="<%= videoUrl(video.key) %>" aria-label="<%= video.name %>"></video>
+            <% } else { %>
+              <div class="video-wait"><p><%= video.status === 'failed' ? video.error : 'Getting this video ready. It will show on the site by itself, usually within a few minutes.' %></p></div>
+            <% } %>
+            <div class="photo-actions">
+              <span><%= video.name %></span>
+              <details>
+                <summary>Delete</summary>
+                <form method="post" action="/admin/specimens/<%= specimen.id %>/videos/<%= video.id %>/delete"><button class="danger">Delete video</button></form>
+              </details>
+            </div>
+          </li>
+        <% }) %>
+      </ul>
+    </section>
+  <% } %>
   <details class="section delete-specimen">
     <summary>Delete this specimen</summary>
-    <p>This removes <%= specimen.name %> and its photos for good.</p>
+    <p>This removes <%= specimen.name %> and its photos and videos for good.</p>
     <form method="post" action="/admin/specimens/<%= specimen.id %>/delete"><button class="danger">Delete specimen</button></form>
   </details>
 <% } %>

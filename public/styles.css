@@ -129,6 +129,8 @@ small { display: block; margin-top: 6px; color: var(--muted); font-size: 15px; }
 .specimen { display: grid; grid-template-columns: minmax(0, 7fr) minmax(0, 5fr); gap: 32px 56px; align-items: start; }
 .viewer-main { display: grid; place-items: center; min-height: 288px; overflow: hidden; background: var(--tint); color: var(--muted); }
 .viewer-main img { width: auto; height: auto; max-height: 78vh; }
+.viewer-video { display: block; width: 100%; height: auto; max-height: 78vh; background: var(--dark); }
+.viewer-video:not(:first-child) { margin-top: 12px; }
 .thumbs { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 12px; }
 .thumbs a { display: block; border: 3px solid transparent; }
 .thumbs a[aria-current] { border-color: var(--focus); }
@@ -193,7 +195,12 @@ fieldset { min-width: 0; margin: 0; padding: 0; border: 0; }
 .admin-name { font-weight: 700; }
 .photo-list { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 208px), 1fr)); gap: 24px; margin-top: 16px; }
 .photo-list img { width: 100%; aspect-ratio: 1; object-fit: cover; background: var(--tint); }
+.photo-list video { display: block; width: 100%; aspect-ratio: 1; background: var(--dark); }
+.video-wait { display: grid; place-items: center; aspect-ratio: 1; padding: 20px; background: var(--tint); text-align: center; }
+.video-wait p { margin: 0; }
+.photo-actions > span { min-width: 0; overflow-wrap: anywhere; }
 .photo-actions { display: flex; justify-content: space-between; gap: 16px; align-items: baseline; padding-top: 8px; }
+#upload-status { margin: 14px 0 0; }
 summary { cursor: pointer; color: var(--danger); }
 details[open] summary { margin-bottom: 12px; }
 

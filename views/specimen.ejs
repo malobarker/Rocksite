@@ -5,6 +5,7 @@
   ['Weight', weightText(specimen)],
   ['Catalog number', specimen.catalog_no],
 ].filter(([, value]) => value); %>
+<% const videos = specimen.videos.filter((v) => v.status === 'ready'); %>
 <p class="crumb"><a href="/#gallery">Back to the collection</a></p>
 <article class="specimen">
   <div class="viewer">
@@ -22,9 +23,16 @@
         </ul>
         <script src="<%= asset('viewer.js') %>" defer></script>
       <% } %>
-    <% } else { %>
+    <% } else if (!videos.length) { %>
       <div class="viewer-main"><span>No photo yet</span></div>
     <% } %>
+    <% videos.forEach((video, i) => { %>
+      <video class="viewer-video" controls playsinline preload="none" poster="<%= photoUrl(video.poster_key, 'large') %>"
+        width="<%= video.width %>" height="<%= video.height %>" aria-label="Video <%= videos.length > 1 ? `${i + 1} ` : '' %>of <%= specimen.name %>">
+        <source src="<%= videoUrl(video.key) %>" type="video/mp4">
+        <a href="<%= videoUrl(video.key) %>">Watch the video</a>
+      </video>
+    <% }) %>
   </div>
   <div class="sheet">
     <h1><%= specimen.name %></h1>

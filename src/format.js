@@ -34,4 +34,5 @@ export function excerpt(text, max) {
   return `${text.slice(0, max).replace(/\s+\S*$/, '')}…`;
 }
 
+export const videoUrl = (key) => `/videos/${key}.mp4`;
 export const photoUrl = (key, size) => `/photos/${key}-${size}.webp`;

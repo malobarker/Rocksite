@@ -46,6 +46,7 @@ export function loadConfig(env = process.env) {
     orderEmail: email(env.ORDER_EMAIL),
     adminPassword: env.ADMIN_PASSWORD,
     sessionSecret: env.SESSION_SECRET,
+    videoDir: path.resolve(env.RAILWAY_VOLUME_MOUNT_PATH || 'data', 'videos'),
     photoDir: path.resolve(env.RAILWAY_VOLUME_MOUNT_PATH || 'data', 'photos'),
   };
 }

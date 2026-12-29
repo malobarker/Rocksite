@@ -19,11 +19,15 @@ const NUMBER_FIELDS = {
 const ALL_FIELDS = ['name', 'catalog_no', 'color', 'locality', 'description', 'color_group'];
 export const NAME_AND_PLACE = ['name', 'locality'];
 
-const WITH_COVER = `
+// The cover photo, or a still from the first video if there are no photos.
+export const WITH_COVER = `
   SELECT s.*, c.key AS cover_key
   FROM specimens s
   LEFT JOIN LATERAL (
-    SELECT key FROM photos WHERE specimen_id = s.id ORDER BY is_cover DESC, id LIMIT 1
+    SELECT COALESCE(
+      (SELECT key FROM photos WHERE specimen_id = s.id ORDER BY is_cover DESC, id LIMIT 1),
+      (SELECT poster_key FROM videos WHERE specimen_id = s.id AND status = 'ready' ORDER BY id LIMIT 1)
+    ) AS key
   ) c ON true`;
 
 /** Turns submitted form fields into a clean record plus a list of problems to show. */
@@ -120,6 +124,7 @@ export function specimenStore(pool) {
       if (!specimen) return null;
       specimen.photos = await rows(
         'SELECT * FROM photos WHERE specimen_id = $1 ORDER BY is_cover DESC, id', [id]);
+      specimen.videos = await rows('SELECT * FROM videos WHERE specimen_id = $1 ORDER BY id', [id]);
       return specimen;
     },
 

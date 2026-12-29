@@ -25,6 +25,19 @@ const SCHEMA = `
     created_at   timestamptz NOT NULL DEFAULT now()
   );
   CREATE INDEX IF NOT EXISTS photos_specimen_idx ON photos (specimen_id);
+  CREATE TABLE IF NOT EXISTS videos (
+    id           serial PRIMARY KEY,
+    specimen_id  integer NOT NULL REFERENCES specimens(id) ON DELETE CASCADE,
+    key          uuid NOT NULL,
+    name         text NOT NULL,
+    status       text NOT NULL DEFAULT 'processing',
+    error        text NOT NULL DEFAULT '',
+    attempts     integer NOT NULL DEFAULT 0,
+    poster_key   uuid,
+    width        integer,
+    height       integer
+  );
+  CREATE INDEX IF NOT EXISTS videos_specimen_idx ON videos (specimen_id);
 
   -- The color tab a specimen appears under. NULL means nobody has chosen yet, so take
   -- the first color named in the free-text description. The admin form always saves a value.
